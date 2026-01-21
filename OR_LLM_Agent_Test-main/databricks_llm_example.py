@@ -8,7 +8,7 @@ This notebook runs both Gurobi optimization and OR-LLM-Agent evaluation
 # COMMAND ----------
 
 # Install required packages
-%pip install openai anthropic python-dotenv httpx gurobipy==11.0.3 nest-asyncio
+%pip install openai anthropic python-dotenv httpx gurobipy==10.0.1 nest-asyncio
 
 # COMMAND ----------
 
@@ -40,10 +40,20 @@ def setup_environment():
         os.environ['OPENAI_API_BASE'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-base")
         print("API keys loaded from Databricks secrets")
     except:
-        # Option 2: Manual setup (for testing only - remove in production)
-        os.environ['OPENAI_API_KEY'] = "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"
-        os.environ['OPENAI_API_BASE'] = "https://openrouter.ai/api/v1"
-        print("Warning: Using hardcoded API keys. Configure Databricks secrets for production.")
+        # Option 2: Load from .env file (for local testing)
+        from dotenv import load_dotenv
+        load_dotenv()
+        
+        openai_key = os.getenv('OPENAI_API_KEY')
+        openai_base = os.getenv('OPENAI_API_BASE')
+        
+        if openai_key and openai_base:
+            os.environ['OPENAI_API_KEY'] = openai_key
+            os.environ['OPENAI_API_BASE'] = openai_base
+            print("API keys loaded from .env file")
+        else:
+            print("Error: Could not load API keys from secrets or .env file")
+            print("Please configure Databricks secrets or create a .env file with OPENAI_API_KEY and OPENAI_API_BASE")
 
 setup_environment()
 
