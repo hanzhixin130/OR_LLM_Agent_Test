@@ -29,12 +29,14 @@ MATH_MODEL_SYSTEM_PROMPT = (
 CODE_GENERATION_SYSTEM_PROMPT = (
     "You are an operations research expert. Based on the operations research optimization problem provided by the user, construct a mathematical model and write complete, reliable Python code using Gurobi to solve the optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
+    "IMPORTANT: Always use Gurobi Compute Server by creating environment first with gp.Env(params=GUROBI_PARAMS) where GUROBI_PARAMS contains CSManager, CSAPIAccessID, CSAPISecret, and other connection parameters."
     "Output in ```python\n{code}\n``` format without code explanation."
 )
 
 REQUEST_GUROBI_CODE_WITH_MATH_PROMPT = (
     "Based on the above mathematical model, write complete, reliable Python code using Gurobi to solve this operations research optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
+    "CRITICAL: Use Gurobi Compute Server connection. First create environment with: env = gp.Env(params={'CSManager': '172.19.218.14:61080', 'CSAPIAccessID': '49f358d8-965a-4edb-bdfe-2f146bf00485', 'CSAPISecret': '41bec68c-92c1-4faf-9c01-7d9ab82fa21f', 'OutputFlag': 1}), then model = gp.Model('model_name', env=env)."
     "Output in ```python\n{code}\n``` format without code explanation."
 )
 
