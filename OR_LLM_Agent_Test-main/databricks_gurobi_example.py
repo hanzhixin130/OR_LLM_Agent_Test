@@ -8,7 +8,13 @@ This notebook runs both Gurobi optimization and OR-LLM-Agent evaluation
 # COMMAND ----------
 
 # Install required packages
-%pip install openai anthropic python-dotenv httpx gurobipy==11.0.3
+%pip install openai anthropic python-dotenv httpx gurobipy==11.0.3 nest-asyncio
+
+# COMMAND ----------
+
+# Fix for Databricks async event loop
+import nest_asyncio
+nest_asyncio.apply()
 
 # COMMAND ----------
 
