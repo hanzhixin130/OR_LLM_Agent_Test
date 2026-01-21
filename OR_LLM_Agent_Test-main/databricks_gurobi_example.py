@@ -200,10 +200,13 @@ def run_gurobi_optimization():
 
 # COMMAND ----------
 
-def run_or_llm_agent():
+def run_or_llm_agent(user_question=None):
     """
     Run the OR-LLM-Agent evaluation using async_or_llm_agent function
     This runs directly in the Databricks environment
+    
+    Args:
+        user_question: Optional custom question. If None, uses default test question.
     """
     print("\n" + "="*60)
     print("OR-LLM-AGENT EVALUATION")
@@ -222,17 +225,20 @@ def run_or_llm_agent():
         # Import the OR-LLM-Agent module
         from or_llm_eval_async_resilient import async_or_llm_agent
 
-        # Test question
-        test_question = """
-        A factory produces two products, A and B. 
-        Product A requires 2 hours of labor and 1 unit of raw material.
-        Product B requires 1 hour of labor and 2 units of raw material.
-        The factory has 100 hours of labor and 80 units of raw material available.
-        Product A sells for $30 and Product B sells for $40.
-        How many units of each product should be produced to maximize revenue?
-        """
+        # Use provided question or default test question
+        if user_question is None:
+            test_question = """
+            A factory produces two products, A and B. 
+            Product A requires 2 hours of labor and 1 unit of raw material.
+            Product B requires 1 hour of labor and 2 units of raw material.
+            The factory has 100 hours of labor and 80 units of raw material available.
+            Product A sells for $30 and Product B sells for $40.
+            How many units of each product should be produced to maximize revenue?
+            """
+        else:
+            test_question = user_question
 
-        print(f"\nTest Question: {test_question.strip()[:150]}...")
+        print(f"\nQuestion: {test_question.strip()[:200]}...")
         print(f"\nModel: deepseek/deepseek-r1-0528:free")
         print("Running evaluation...")
 
@@ -267,24 +273,26 @@ def run_or_llm_agent():
 
         if executed_content:
             results.append("Executed Code:")
-            results.append(str(executed_content)[:500] + "..." if len(str(executed_content)) > 500 else str(executed_content))
+            results.append(str(executed_content)[:1000] + "..." if len(str(executed_content)) > 1000 else str(executed_content))
 
         results.append("="*60)
 
         # Print results
         print("\n" + "\n".join(results))
 
-        # Save output to file
-        output_file = OUTPUT_DIR_LOCAL + "or_llm_agent_output.txt"
+        # Save output to file with timestamp
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_file = OUTPUT_DIR_LOCAL + f"or_llm_agent_output_{timestamp}.txt"
         try:
             os.makedirs(os.path.dirname(output_file), exist_ok=True)
             with open(output_file, "w", encoding='utf-8') as f:
+                f.write(f"Question:\n{test_question}\n\n")
                 f.write("\n".join(results))
-            print(f"\n✓ Output saved to: {OUTPUT_DIR}or_llm_agent_output.txt")
+            print(f"\n✓ Output saved to: {OUTPUT_DIR}or_llm_agent_output_{timestamp}.txt")
         except Exception as e:
             print(f"✗ Warning: Could not save output to file: {e}")
 
-        return success
+        return success, result, math_model, executed_content
 
     except ImportError as e:
         error_msg = f"✗ Import error: {e}\nMake sure or_llm_eval_async_resilient.py is available in the workspace."
@@ -294,7 +302,7 @@ def run_or_llm_agent():
                 f.write(error_msg)
         except:
             pass
-        return False
+        return False, error_msg, None, ""
     except Exception as e:
         error_msg = f"✗ Error running OR-LLM-Agent: {e}"
         print(error_msg)
@@ -307,11 +315,50 @@ def run_or_llm_agent():
                 f.write(traceback.format_exc())
         except:
             pass
-        return False
+        return False, error_msg, None, ""
 
 # COMMAND ----------
 
-# Run Gurobi optimization test
+# Interactive Chat Interface for OR Problems
+def solve_or_problem(question):
+    """
+    Solve a single OR optimization problem using the OR-LLM-Agent
+    
+    Args:
+        question (str): The operations research problem to solve
+        
+    Returns:
+        dict: Results containing success status, solution, math model, and code
+        
+    Example:
+        >>> result = solve_or_problem('''
+        ... A company needs to ship products from 3 warehouses to 4 stores.
+        ... Warehouse capacities: [100, 150, 120]
+        ... Store demands: [80, 90, 70, 100]
+        ... Shipping costs matrix:
+        ... [[4, 6, 8, 5],
+        ...  [5, 7, 6, 9],
+        ...  [6, 5, 7, 8]]
+        ... Find the minimum cost shipping plan.
+        ... ''')
+    """
+    print("\n" + "🔷"*30)
+    print("OR-LLM-AGENT - Interactive Problem Solver")
+    print("🔷"*30 + "\n")
+    
+    success, result, math_model, executed_content = run_or_llm_agent(question)
+    
+    return {
+        'success': success,
+        'solution': result,
+        'math_model': math_model,
+        'gurobi_code': executed_content,
+        'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    }
+
+# COMMAND ----------
+
+# Run Gurobi optimization test (Optional - for testing Gurobi connection)
 print("Starting Databricks OR-LLM-Agent with Gurobi Compute Server...")
 print(f"Output directory: {OUTPUT_DIR}")
 
@@ -324,13 +371,88 @@ else:
 
 # COMMAND ----------
 
-# Run OR-LLM-Agent evaluation
-agent_success = run_or_llm_agent()
+# OPTION 1: Run with default test question
+print("\n" + "="*60)
+print("OPTION 1: Testing with Default Question")
+print("="*60)
 
-if agent_success:
+success, result, math_model, executed_content = run_or_llm_agent()
+
+if success:
     print("\n✓ OR-LLM-Agent evaluation completed successfully")
 else:
     print("\n✗ OR-LLM-Agent evaluation failed")
+
+# COMMAND ----------
+
+# OPTION 2: Interactive Chat Interface - Solve Your Own OR Problem
+print("\n" + "="*60)
+print("OPTION 2: Interactive OR Problem Solver")
+print("="*60)
+print("\nUse the solve_or_problem() function to solve any OR optimization problem!")
+print("\nExample usage:")
+print("""
+result = solve_or_problem('''
+A delivery company has 3 drivers and 5 customers to serve.
+Each driver can serve multiple customers.
+Travel times (in minutes) from drivers to customers:
+Driver 1: [10, 15, 20, 25, 30]
+Driver 2: [12, 18, 22, 28, 32]
+Driver 3: [15, 20, 25, 30, 35]
+Each driver has 120 minutes available.
+Minimize total travel time while serving all customers.
+''')
+""")
+
+# COMMAND ----------
+
+# INTERACTIVE CELL: Paste your OR problem here and run this cell
+# Uncomment and modify the question below to solve your own problem
+
+your_question = """
+A manufacturing company produces 3 types of products: X, Y, and Z.
+Production requirements per unit:
+- Product X: 2 hours machine time, 3 hours labor, profit $50
+- Product Y: 3 hours machine time, 2 hours labor, profit $60
+- Product Z: 1 hour machine time, 4 hours labor, profit $40
+
+Available resources:
+- Machine time: 100 hours per week
+- Labor time: 120 hours per week
+
+What is the optimal production plan to maximize profit?
+"""
+
+# Run the solver
+result = solve_or_problem(your_question)
+
+# Display results
+print("\n" + "="*60)
+print("SOLUTION RESULTS")
+print("="*60)
+print(f"Success: {result['success']}")
+print(f"Optimal Solution: {result['solution']}")
+print(f"\nTimestamp: {result['timestamp']}")
+
+# COMMAND ----------
+
+# View the mathematical model
+if result['math_model']:
+    print("\n" + "="*60)
+    print("MATHEMATICAL MODEL")
+    print("="*60)
+    print(result['math_model'])
+
+# COMMAND ----------
+
+# View the Gurobi code
+if result['gurobi_code']:
+    print("\n" + "="*60)
+    print("GUROBI PYTHON CODE")
+    print("="*60)
+    print(result['gurobi_code'][:2000])  # Show first 2000 characters
+
+# COMMAND ----------
 
 # COMMAND ----------
 
@@ -338,10 +460,29 @@ else:
 print("\n" + "="*60)
 print("EXECUTION SUMMARY")
 print("="*60)
-print(f"Gurobi Optimization: {'✓ Success' if gurobi_success else '✗ Failed'}")
-print(f"OR-LLM-Agent Evaluation: {'✓ Success' if agent_success else '✗ Failed'}")
+print(f"Gurobi Optimization Test: {'✓ Success' if gurobi_success else '✗ Failed'}")
+print(f"OR-LLM-Agent Demo: {'✓ Success' if success else '✗ Failed'}")
+print(f"Interactive Solver: ✓ Ready for use")
 print(f"\nAll results saved to: {OUTPUT_DIR}")
 print("="*60)
+
+print("\n" + "💡"*30)
+print("QUICK START GUIDE")
+print("💡"*30)
+print("""
+To solve your own OR problem, simply:
+
+1. Modify the 'your_question' variable in the INTERACTIVE CELL
+2. Run that cell to get the solution
+
+The agent will:
+  • Generate a mathematical model
+  • Create Gurobi Python code
+  • Execute and solve the optimization problem
+  • Return the optimal solution
+
+Rate limit friendly: Only 1 API request per problem!
+""")
 
 # COMMAND ----------
 
