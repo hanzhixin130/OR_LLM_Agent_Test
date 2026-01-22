@@ -59,27 +59,47 @@ MAX_ATTEMPT_ERROR_PROMPT = (
 # Load environment variables from .env file
 load_dotenv()
 
-# OpenAI API setup
-openai_api_data = dict(
-    api_key = os.getenv("OPENAI_API_KEY"),
-    base_url = os.getenv("OPENAI_API_BASE")
-)
+# Global client variables (will be initialized on first use)
+openai_client = None
+anthropic_client = None
 
-# Anthropic API setup
-anthropic_api_data = dict(
-    api_key = os.getenv("CLAUDE_API_KEY"),
-)
+def initialize_clients():
+    """
+    Initialize API clients with current environment variables.
+    This allows environment variables to be set programmatically before client creation.
+    """
+    global openai_client, anthropic_client
+    
+    # OpenAI API setup
+    openai_api_data = dict(
+        api_key = os.getenv("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY"),
+        base_url = os.getenv("OPENAI_API_BASE") or os.environ.get("OPENAI_API_BASE")
+    )
+    
+    # Anthropic API setup
+    anthropic_api_data = dict(
+        api_key = os.getenv("CLAUDE_API_KEY") or os.environ.get("CLAUDE_API_KEY"),
+    )
+    
+    # Initialize clients
+    openai_client = openai.AsyncOpenAI(
+        api_key=openai_api_data['api_key'],
+        base_url=openai_api_data['base_url'] if openai_api_data['base_url'] else None,
+        http_client=httpx.AsyncClient(verify=False)
+    )
+    
+    anthropic_client = anthropic.AsyncAnthropic(
+        api_key=anthropic_api_data['api_key']
+    )
+    
+    return openai_client, anthropic_client
 
-# Initialize clients
-openai_client = openai.AsyncOpenAI(
-    api_key=openai_api_data['api_key'],
-    base_url=openai_api_data['base_url'] if openai_api_data['base_url'] else None,
-    http_client=httpx.AsyncClient(verify=False)
-)
-
-anthropic_client = anthropic.AsyncAnthropic(
-    api_key=anthropic_api_data['api_key']
-)
+# Try to initialize clients immediately (for backward compatibility)
+try:
+    initialize_clients()
+except:
+    # If initialization fails, clients will be initialized on first use
+    pass
 
 async def async_query_llm(messages, model_name="o3-mini", temperature=0.2, max_attempts=3):
     """
@@ -87,6 +107,11 @@ async def async_query_llm(messages, model_name="o3-mini", temperature=0.2, max_a
     Returns (success, result) tuple instead of raising exceptions after max attempts.
     """
     import time
+    
+    # Ensure clients are initialized (important for Databricks environment)
+    global openai_client, anthropic_client
+    if openai_client is None or anthropic_client is None:
+        initialize_clients()
     
     for attempt in range(max_attempts):
         try:
