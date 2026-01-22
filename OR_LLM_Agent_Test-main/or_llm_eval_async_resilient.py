@@ -1,7 +1,6 @@
 import openai
 import anthropic
 import httpx
-from dotenv import load_dotenv
 import os
 import re
 import subprocess
@@ -56,9 +55,6 @@ MAX_ATTEMPT_ERROR_PROMPT = (
     "Output in ```python\n{code}\n``` format without code explanation."
 )
 
-# Load environment variables from .env file
-load_dotenv()
-
 # Global client variables (will be initialized on first use)
 openai_client = None
 anthropic_client = None
@@ -68,6 +64,15 @@ def initialize_clients():
     Initialize API clients with current environment variables.
     This allows environment variables to be set programmatically before client creation.
     """
+    global openai_client, anthropic_client
+    
+    # Only load .env if keys aren't already set (allows Databricks to set them first)
+    if not os.environ.get('OPENAI_API_KEY'):
+        try:
+            from dotenv import load_dotenv
+            load_dotenv()
+        except ImportError:
+            pass  # dotenv not available in some environments
     global openai_client, anthropic_client
     
     # OpenAI API setup

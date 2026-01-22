@@ -1,5 +1,4 @@
 import openai
-from dotenv import load_dotenv
 import os
 import re
 import subprocess
@@ -22,8 +21,14 @@ from utils import (
     extract_and_execute_python_code,
     eval_model_result
 )
-# Load environment variables from .env file
-load_dotenv()
+
+# Load environment variables from .env file only if not already set
+if not os.environ.get('OPENAI_API_KEY'):
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
 
 # api_data = dict(
 # api_key = 'sk-sbxihlsgrzsjfknusvrxiokzdwxofzbhjdyfznqgqifguclu', #os.getenv("OPENAI_API_KEY")
@@ -300,7 +305,8 @@ if __name__ == "__main__":
     # print(dataset['0'])
     console = Console()
 
-    model_name = 'o3-mini'
+    model_name = 'deepseek/deepseek-r1-0528:free'
+    # model_name = 'o3-mini'
     # model_name = ''
 
     # model_name = 'Pro/deepseek-ai/DeepSeek-R1' 

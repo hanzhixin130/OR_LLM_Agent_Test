@@ -35,6 +35,13 @@ def setup_environment():
     Use Databricks secrets for production (recommended)
     MUST be called before importing or_llm_eval modules
     """
+    # Check if API keys are already set (e.g., by user in first cell)
+    if os.environ.get('OPENAI_API_KEY') and os.environ.get('OPENAI_API_BASE'):
+        print("✓ API keys already set in environment")
+        print(f"  - API Key length: {len(os.environ['OPENAI_API_KEY'])} characters")
+        print(f"  - API Base: {os.environ['OPENAI_API_BASE']}")
+        return
+    
     try:
         # Option 1: Use Databricks secrets (recommended for production)
         os.environ['OPENAI_API_KEY'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-key")

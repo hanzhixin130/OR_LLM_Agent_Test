@@ -1,6 +1,5 @@
 import openai
 import anthropic
-from dotenv import load_dotenv
 import os
 import re
 import subprocess
@@ -18,8 +17,13 @@ from utils import (
     eval_model_result
 )
 
-# Load environment variables from .env file
-load_dotenv()
+# Load environment variables from .env file only if not already set
+if not os.environ.get('OPENAI_API_KEY'):
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
 
 # OpenAI API setup
 openai_api_data = dict(
