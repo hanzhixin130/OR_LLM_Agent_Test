@@ -511,13 +511,21 @@ def run_or_llm_agent(user_question=None):
                             "Received optimization problem",
                             {'question_length': len(test_question)})
         print(f"\nQuestion: {test_question.strip()[:200]}...")
+<<<<<<< HEAD
         print(f"\nModel: deepseek-r1-0528:free")
+=======
+        print(f"\nModel: deepseek/deepseek-r1-0528:free")
+>>>>>>> origin/main
         print("Running evaluation...")
 
         # Log Mathematical Agent start
         logger.log_agent_step("Mathematical Agent", "thinking", 
                             "Starting mathematical model generation from problem description",
+<<<<<<< HEAD
                             {'model': 'deepseek-r1-0528:free', 'step': 'math_model_generation'})
+=======
+                            {'model': 'deepseek/deepseek-r1-0528:free', 'step': 'math_model_generation'})
+>>>>>>> origin/main
 
         # Verify API keys are set before calling agent
         api_key = os.environ.get('OPENAI_API_KEY')
@@ -536,7 +544,11 @@ def run_or_llm_agent(user_question=None):
             success, result, math_model, executed_content = asyncio.run(
                 async_or_llm_agent(
                     test_question,
+<<<<<<< HEAD
                     model_name="deepseek-r1-0528:free",
+=======
+                    model_name="deepseek/deepseek-r1-0528:free",
+>>>>>>> origin/main
                     use_math_model=True,
                     enable_debug=True
                 )
@@ -571,7 +583,11 @@ def run_or_llm_agent(user_question=None):
         if executed_content:
             logger.log_agent_step("Coding Agent", "thinking",
                                 "Converting mathematical model to Gurobi Python code",
+<<<<<<< HEAD
                                 {'model': 'deepseek-r1-0528:free', 'step': 'code_generation'})
+=======
+                                {'model': 'deepseek/deepseek-r1-0528:free', 'step': 'code_generation'})
+>>>>>>> origin/main
             logger.log_agent_step("Coding Agent", "result",
                                 f"Gurobi code generated successfully",
                                 {'code_length': len(executed_content)})
