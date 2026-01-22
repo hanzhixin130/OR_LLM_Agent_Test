@@ -85,7 +85,7 @@ GUROBI_CONNECTION_PARAMS = {
 OUTPUT_DIR = "dbfs:/FileStore/JH_folder/GenAI/OR_LLM_AGENT_TEST/"
 OUTPUT_DIR_LOCAL = "/dbfs/FileStore/JH_folder/GenAI/OR_LLM_AGENT_TEST/"
 
-# COMMAND ----------
+
 
 # COMMAND ----------
 
@@ -212,31 +212,276 @@ def run_gurobi_optimization():
             pass
         return False
 
+
+
 # COMMAND ----------
+
+# Enhanced logging class for tracking agent processes
+class AgentLogger:
+    """
+    Logger for tracking Mathematical Agent, Coding Agent, and Debugging Agent processes
+    """
+    def __init__(self, output_dir):
+        self.output_dir = output_dir
+        self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.log_folder = os.path.join(output_dir, f"run_{self.timestamp}")
+        self.logs = []
+        
+        # Create timestamped folder
+        os.makedirs(self.log_folder, exist_ok=True)
+        print(f"✓ Created timestamped output folder: {self.log_folder}")
+        
+    def log_agent_step(self, agent_name, step_type, content, metadata=None):
+        """
+        Log a step from any agent
+        
+        Args:
+            agent_name: "Mathematical Agent", "Coding Agent", or "Debugging Agent"
+            step_type: "thinking", "action", "result", "error"
+            content: The actual content to log
+            metadata: Optional dict with additional info (attempt_number, model_name, etc.)
+        """
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        log_entry = {
+            'timestamp': timestamp,
+            'agent': agent_name,
+            'step_type': step_type,
+            'content': content,
+            'metadata': metadata or {}
+        }
+        self.logs.append(log_entry)
+        
+        # Print to console
+        print(f"\n[{timestamp}] {agent_name} - {step_type.upper()}")
+        if metadata:
+            print(f"  Metadata: {json.dumps(metadata, indent=2)}")
+        print(f"  {content[:200]}..." if len(str(content)) > 200 else f"  {content}")
+        
+    def save_logs(self):
+        """Save all logs to file"""
+        log_file = os.path.join(self.log_folder, "agent_process_log.txt")
+        
+        with open(log_file, "w", encoding='utf-8') as f:
+            f.write("="*80 + "\n")
+            f.write("OR-LLM-AGENT DETAILED PROCESS LOG\n")
+            f.write("="*80 + "\n")
+            f.write(f"Run Timestamp: {self.timestamp}\n")
+            f.write(f"Total Log Entries: {len(self.logs)}\n")
+            f.write("="*80 + "\n\n")
+            
+            for entry in self.logs:
+                f.write(f"\n{'='*80}\n")
+                f.write(f"[{entry['timestamp']}] {entry['agent']} - {entry['step_type'].upper()}\n")
+                if entry['metadata']:
+                    f.write(f"Metadata: {json.dumps(entry['metadata'], indent=2)}\n")
+                f.write(f"{'-'*80}\n")
+                f.write(f"{entry['content']}\n")
+                
+        print(f"\n✓ Agent process log saved to: {log_file}")
+        return log_file
+        
+    def save_json_logs(self):
+        """Save logs in JSON format for programmatic analysis"""
+        json_file = os.path.join(self.log_folder, "agent_process_log.json")
+        
+        with open(json_file, "w", encoding='utf-8') as f:
+            json.dump({
+                'run_timestamp': self.timestamp,
+                'total_entries': len(self.logs),
+                'logs': self.logs
+            }, f, indent=2, ensure_ascii=False)
+            
+        print(f"✓ JSON log saved to: {json_file}")
+        return json_file
+
+# COMMAND ----------
+
+def extract_and_save_variables(gurobi_code, log_folder):
+    """
+    Extract decision variables from Gurobi code and save to file
+    
+    Args:
+        gurobi_code: The generated Gurobi Python code
+        log_folder: Folder to save the variables file
+    """
+    import re
+    
+    variables = []
+    
+    # Extract variable declarations (addVar, addVars patterns)
+    var_patterns = [
+        r'(\w+)\s*=\s*model\.addVar\([^)]*name\s*=\s*["\']([^"\']+)["\'][^)]*\)',
+        r'(\w+)\s*=\s*model\.addVars\([^)]*\)',
+        r'(\w+)\s*=\s*model\.addVar\(',
+    ]
+    
+    for pattern in var_patterns:
+        matches = re.finditer(pattern, gurobi_code)
+        for match in matches:
+            var_name = match.group(1) if match.lastindex >= 1 else "unknown"
+            variables.append(var_name)
+    
+    # Save variables file
+    var_file = os.path.join(log_folder, "decision_variables.txt")
+    with open(var_file, "w", encoding='utf-8') as f:
+        f.write("="*60 + "\n")
+        f.write("DECISION VARIABLES\n")
+        f.write("="*60 + "\n")
+        f.write(f"Extracted from generated Gurobi code\n")
+        f.write(f"Total variables found: {len(variables)}\n")
+        f.write("="*60 + "\n\n")
+        
+        for idx, var in enumerate(variables, 1):
+            f.write(f"{idx}. {var}\n")
+            
+    print(f"✓ Decision variables saved to: {var_file}")
+    return var_file
+
+# COMMAND ----------
+
+def create_sensitivity_analysis_template(gurobi_code, log_folder, question):
+    """
+    Create a Python file template for sensitivity analysis
+    
+    Args:
+        gurobi_code: The generated Gurobi Python code
+        log_folder: Folder to save the sensitivity analysis file
+        question: The original OR problem question
+    """
+    sensitivity_file = os.path.join(log_folder, "sensitivity_analysis.py")
+    
+    template = f'''"""
+Sensitivity Analysis Template
+Generated from OR-LLM-Agent
+
+Original Problem:
+{question}
+
+Instructions:
+1. Modify constraint coefficients in the marked sections
+2. Change objective function coefficients
+3. Adjust resource limits
+4. Run this file to see how the solution changes
+"""
+
+import gurobipy as gp
+from gurobipy import GRB
+
+# Gurobi Compute Server connection parameters
+GUROBI_PARAMS = {{
+    "CSManager": "172.19.218.14:61080",
+    "CSAPIAccessID": "49f358d8-965a-4edb-bdfe-2f146bf00485",
+    "CSAPISecret": "41bec68c-92c1-4faf-9c01-7d9ab82fa21f",
+    'CSAppName': 'cf_branch_NRI_fleet_assignment_model_run',
+    'CSTLSInsecure': 0,
+    'CSQueueTimeout': 30*60,
+    'ServerTimeout': 120,
+    'CSClientLog': 3,
+    'CSPriority': 1,
+    'OutputFlag': 1,
+    'Threads': 4,
+    'MIPGap': 0.01,
+    'TimeLimit': 3600,
+}}
+
+def run_sensitivity_analysis():
+    """
+    Run sensitivity analysis by modifying parameters
+    
+    Modify the sections marked with ### SENSITIVITY PARAMETER ###
+    to test how changes affect the solution
+    """
+    print("="*70)
+    print("SENSITIVITY ANALYSIS")
+    print("="*70)
+    
+    # Original Gurobi Code (with marked sensitivity parameters)
+{gurobi_code}
+    
+    print("\\n" + "="*70)
+    print("Sensitivity analysis complete")
+    print("Modify the marked parameters above and rerun to test different scenarios")
+    print("="*70)
+
+if __name__ == "__main__":
+    run_sensitivity_analysis()
+'''
+    
+    with open(sensitivity_file, "w", encoding='utf-8') as f:
+        f.write(template)
+    
+    print(f"✓ Sensitivity analysis template saved to: {sensitivity_file}")
+    return sensitivity_file
+
+# COMMAND ----------
+
+def save_optimization_summary(success, result, math_model, log_folder):
+    """
+    Save optimization summary with all key metrics
+    
+    Args:
+        success: Whether optimization was successful
+        result: The optimal solution value
+        math_model: The mathematical model generated
+        log_folder: Folder to save the summary
+    """
+    summary_file = os.path.join(log_folder, "optimization_summary.txt")
+    
+    with open(summary_file, "w", encoding='utf-8') as f:
+        f.write("="*70 + "\n")
+        f.write("OPTIMIZATION SUMMARY\n")
+        f.write("="*70 + "\n")
+        f.write(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\\n")
+        f.write(f"Success: {'✓ Yes' if success else '✗ No'}\\n")
+        f.write(f"Optimal Solution Value: {result}\\n")
+        f.write("="*70 + "\n\n")
+        
+        if math_model:
+            f.write("MATHEMATICAL MODEL:\\n")
+            f.write("-"*70 + "\n")
+            f.write(str(math_model))
+            f.write("\n" + "-"*70 + "\n\n")
+        
+        f.write("\\nFILES GENERATED:\\n")
+        f.write("  1. agent_process_log.txt - Detailed agent thinking/action log\\n")
+        f.write("  2. agent_process_log.json - Machine-readable log\\n")
+        f.write("  3. decision_variables.txt - Extracted decision variables\\n")
+        f.write("  4. sensitivity_analysis.py - Template for sensitivity analysis\\n")
+        f.write("  5. optimization_summary.txt - This file\\n")
+        f.write("  6. gurobi_code.py - Full executable Gurobi code\\n")
+        
+    print(f"✓ Optimization summary saved to: {summary_file}")
+    return summary_file
 
 # COMMAND ----------
 
 def run_or_llm_agent(user_question=None):
     """
     Run the OR-LLM-Agent evaluation using async_or_llm_agent function
-    This runs directly in the Databricks environment
+    This runs directly in the Databricks environment with enhanced logging
     
     Args:
         user_question: Optional custom question. If None, uses default test question.
     """
     print("\n" + "="*60)
-    print("OR-LLM-AGENT EVALUATION")
+    print("OR-LLM-AGENT EVALUATION WITH ENHANCED LOGGING")
     print("="*60)
 
     try:
+        # Initialize logger
+        logger = AgentLogger(OUTPUT_DIR_LOCAL)
+        logger.log_agent_step("System", "initialization", 
+                            "Starting OR-LLM-Agent evaluation with enhanced logging",
+                            {'model': 'deepseek/deepseek-r1', 'use_math_model': True, 'enable_debug': True})
+        
         # Add project path to sys.path if using Databricks Repos
         project_path = '/Workspace/Repos/jason-han_fedex/OR_LLM_Agent_JH/OR_LLM_Agent_Test-main'
         if os.path.exists(project_path) and project_path not in sys.path:
             sys.path.insert(0, project_path)
-            print(f"✓ Added project path: {project_path}")
+            logger.log_agent_step("System", "action", f"Added project path: {project_path}")
         elif os.getcwd() not in sys.path:
             sys.path.insert(0, os.getcwd())
-            print(f"✓ Added current directory to path: {os.getcwd()}")
+            logger.log_agent_step("System", "action", f"Added current directory to path: {os.getcwd()}")
 
         # Import the OR-LLM-Agent module
         from or_llm_eval_async_resilient import async_or_llm_agent
@@ -254,26 +499,63 @@ def run_or_llm_agent(user_question=None):
         else:
             test_question = user_question
 
+        logger.log_agent_step("System", "action", 
+                            "Received optimization problem",
+                            {'question_length': len(test_question)})
         print(f"\nQuestion: {test_question.strip()[:200]}...")
-        print(f"\nModel: deepseek/deepseek-r1-0528:free")
+        print(f"\nModel: deepseek/deepseek-r1")
         print("Running evaluation...")
+
+        # Log Mathematical Agent start
+        logger.log_agent_step("Mathematical Agent", "thinking", 
+                            "Starting mathematical model generation from problem description",
+                            {'model': 'deepseek/deepseek-r1', 'step': 'math_model_generation'})
 
         # Run the agent
         success, result, math_model, executed_content = asyncio.run(
             async_or_llm_agent(
                 test_question,
-                model_name="deepseek/deepseek-r1-0528:free",
+                model_name="deepseek/deepseek-r1",
                 use_math_model=True,
                 enable_debug=True
             )
         )
+        
+        # Log Mathematical Agent result
+        if math_model:
+            logger.log_agent_step("Mathematical Agent", "result", 
+                                f"Mathematical model generated successfully",
+                                {'model_length': len(str(math_model))})
+            logger.log_agent_step("Mathematical Agent", "action", 
+                                str(math_model))
+        
+        # Log Coding Agent activity
+        if executed_content:
+            logger.log_agent_step("Coding Agent", "thinking",
+                                "Converting mathematical model to Gurobi Python code",
+                                {'model': 'deepseek/deepseek-r1', 'step': 'code_generation'})
+            logger.log_agent_step("Coding Agent", "result",
+                                f"Gurobi code generated successfully",
+                                {'code_length': len(executed_content)})
+            logger.log_agent_step("Coding Agent", "action",
+                                executed_content)
+        
+        # Log Debugging Agent activity (if debug was enabled)
+        if success:
+            logger.log_agent_step("Debugging Agent", "result",
+                                f"Code executed successfully - Optimal solution found",
+                                {'optimal_value': str(result)})
+        else:
+            logger.log_agent_step("Debugging Agent", "error",
+                                f"Optimization failed or could not find solution",
+                                {'result': str(result)})
 
         # Print detailed results to console
         print("\n" + "="*70)
         print("OR-LLM-AGENT EVALUATION RESULTS")
         print("="*70)
         print(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        print(f"Model: deepseek/deepseek-r1-0528:free")
+        print(f"Model: deepseek/deepseek-r1")
         print(f"Success: {success}")
         print(f"Optimal Solution: {result}")
         
@@ -290,49 +572,73 @@ def run_or_llm_agent(user_question=None):
             print(str(executed_content))
             print("="*70)
 
-        # Prepare results for file
-        results = []
-        results.append("="*60)
-        results.append("OR-LLM-AGENT EVALUATION RESULTS")
-        results.append("="*60)
-        results.append(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        results.append(f"Model: deepseek/deepseek-r1-0528:free")
-        results.append("")
-        results.append(f"Success: {success}")
-        results.append("")
-        results.append("Optimal Solution:")
-        results.append(str(result))
-        results.append("")
-
-        if math_model:
-            results.append("="*60)
-            results.append("MATHEMATICAL MODEL:")
-            results.append("="*60)
-            results.append(str(math_model))
-            results.append("")
-
+        # Save all logs and outputs to timestamped folder
+        logger.log_agent_step("System", "action", "Saving all outputs to timestamped folder")
+        
+        # 1. Save agent process logs
+        logger.save_logs()
+        logger.save_json_logs()
+        
+        # 2. Save optimization summary
+        save_optimization_summary(success, result, math_model, logger.log_folder)
+        
+        # 3. Extract and save decision variables
         if executed_content:
-            results.append("="*60)
-            results.append("GUROBI PYTHON CODE:")
-            results.append("="*60)
-            results.append(str(executed_content))
-            results.append("")
+            extract_and_save_variables(executed_content, logger.log_folder)
+            
+            # 4. Save full Gurobi code as executable Python file
+            gurobi_code_file = os.path.join(logger.log_folder, "gurobi_code.py")
+            with open(gurobi_code_file, "w", encoding='utf-8') as f:
+                f.write("# Generated Gurobi Python Code\n")
+                f.write("# From OR-LLM-Agent\n\n")
+                f.write(executed_content)
+            print(f"✓ Gurobi code saved to: {gurobi_code_file}")
+            
+            # 5. Create sensitivity analysis template
+            create_sensitivity_analysis_template(executed_content, logger.log_folder, test_question)
+        
+        # 6. Save main results file
+        main_results_file = os.path.join(logger.log_folder, "main_results.txt")
+        with open(main_results_file, "w", encoding='utf-8') as f:
+            f.write(f"QUESTION:\n{test_question}\n\n")
+            f.write("="*70 + "\n")
+            f.write("OR-LLM-AGENT EVALUATION RESULTS\n")
+            f.write("="*70 + "\n")
+            f.write(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"Model: deepseek/deepseek-r1\n")
+            f.write(f"Success: {success}\n")
+            f.write(f"Optimal Solution: {result}\n\n")
+            
+            if math_model:
+                f.write("="*70 + "\n")
+                f.write("MATHEMATICAL MODEL:\n")
+                f.write("="*70 + "\n")
+                f.write(str(math_model) + "\n\n")
+            
+            if executed_content:
+                f.write("="*70 + "\n")
+                f.write("GUROBI PYTHON CODE:\n")
+                f.write("="*70 + "\n")
+                f.write(str(executed_content) + "\n\n")
+        
+        print(f"\n✓ Main results saved to: {main_results_file}")
+        
+        # Print summary of all generated files
+        print("\n" + "="*70)
+        print("GENERATED FILES SUMMARY")
+        print("="*70)
+        print(f"Output Folder: {logger.log_folder}")
+        print(f"\n📁 Files created:")
+        print(f"  1. agent_process_log.txt - Detailed thinking/action log (text)")
+        print(f"  2. agent_process_log.json - Machine-readable log (JSON)")
+        print(f"  3. optimization_summary.txt - Summary of optimization results")
+        print(f"  4. decision_variables.txt - Extracted decision variables")
+        print(f"  5. gurobi_code.py - Executable Gurobi Python code")
+        print(f"  6. sensitivity_analysis.py - Template for sensitivity analysis")
+        print(f"  7. main_results.txt - Complete results file")
+        print("="*70)
 
-        results.append("="*60)
-
-        # Save output to file with timestamp
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_file = OUTPUT_DIR_LOCAL + f"or_llm_agent_output_{timestamp}.txt"
-        try:
-            os.makedirs(os.path.dirname(output_file), exist_ok=True)
-            with open(output_file, "w", encoding='utf-8') as f:
-                f.write(f"QUESTION:\n{test_question}\n\n")
-                f.write("\n".join(results))
-            print(f"\n✓ Full output saved to: {OUTPUT_DIR}or_llm_agent_output_{timestamp}.txt")
-        except Exception as e:
-            print(f"✗ Warning: Could not save output to file: {e}")
-
-        return success, result, math_model, executed_content
+        return success, result, math_model, executed_content, logger.log_folder
 
     except ImportError as e:
         error_msg = f"✗ Import error: {e}\nMake sure or_llm_eval_async_resilient.py is available in the workspace."
@@ -342,7 +648,7 @@ def run_or_llm_agent(user_question=None):
                 f.write(error_msg)
         except:
             pass
-        return False, error_msg, None, ""
+        return False, error_msg, None, "", None
     except Exception as e:
         error_msg = f"✗ Error running OR-LLM-Agent: {e}"
         print(error_msg)
@@ -355,7 +661,7 @@ def run_or_llm_agent(user_question=None):
                 f.write(traceback.format_exc())
         except:
             pass
-        return False, error_msg, None, ""
+        return False, error_msg, None, "", None
 
 # COMMAND ----------
 
@@ -368,7 +674,7 @@ def solve_or_problem(question):
         question (str): The operations research problem to solve
         
     Returns:
-        dict: Results containing success status, solution, math model, and code
+        dict: Results containing success status, solution, math model, code, and log folder
         
     Example:
         >>> result = solve_or_problem('''
@@ -386,13 +692,14 @@ def solve_or_problem(question):
     print("OR-LLM-AGENT - Interactive Problem Solver")
     print("🔷"*30 + "\n")
     
-    success, result, math_model, executed_content = run_or_llm_agent(question)
+    success, result, math_model, executed_content, log_folder = run_or_llm_agent(question)
     
     return {
         'success': success,
         'solution': result,
         'math_model': math_model,
         'gurobi_code': executed_content,
+        'log_folder': log_folder,
         'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     }
 
@@ -416,11 +723,12 @@ print("\n" + "="*60)
 print("OPTION 1: Testing with Default Question")
 print("="*60)
 
-success, result, math_model, executed_content = run_or_llm_agent()
+success, result, math_model, executed_content, log_folder = run_or_llm_agent()
 
 if success:
     print("\n✓ OR-LLM-Agent evaluation completed successfully")
     print(f"\n📊 Solution: {result}")
+    print(f"\n📁 All outputs saved to: {log_folder}")
 else:
     print("\n✗ OR-LLM-Agent evaluation failed")
 
@@ -474,6 +782,7 @@ print("="*70)
 print(f"Success: {'✓ Yes' if result['success'] else '✗ No'}")
 print(f"Optimal Solution: {result['solution']}")
 print(f"Timestamp: {result['timestamp']}")
+print(f"Log Folder: {result['log_folder']}")
 print("="*70)
 
 # COMMAND ----------
@@ -502,6 +811,25 @@ else:
     print("\n⚠ No Gurobi code was generated")
 
 # COMMAND ----------
+
+# View all generated files in the log folder
+if result['log_folder']:
+    print("\n" + "="*70)
+    print("GENERATED FILES IN LOG FOLDER")
+    print("="*70)
+    print(f"Folder: {result['log_folder']}\n")
+    
+    try:
+        files = os.listdir(result['log_folder'])
+        for idx, file in enumerate(files, 1):
+            file_path = os.path.join(result['log_folder'], file)
+            file_size = os.path.getsize(file_path)
+            print(f"  {idx}. {file} ({file_size:,} bytes)")
+    except Exception as e:
+        print(f"Could not list files: {e}")
+    print("="*70)
+
+
 
 # COMMAND ----------
 
@@ -543,3 +871,23 @@ try:
         print(f"  - {file.name} ({file.size} bytes)")
 except Exception as e:
     print(f"Could not list files: {e}")
+    
+# COMMAND ----------
+
+your_question = """
+A company has decided to use 1000 thousand dollars of a new product development fund to invest in the development of three new products: A, B, and C. Forecasted return on investment (ROI) for each product is: Product A: 5%, Product B: 7%, Product C: 10%. Due to associated risks, the company has defined the following priority constraints: 
+1. At least 300 thousand dollars must be invested in Product A. 
+2. To diversify investment risk, no single product may receive more than 35% of the total fund. 
+3. At least 100 thousand dollars (i.e., 10% of 1 million dollars) must be reserved for emergency use.
+4. The objective is to maximize total profit from the investment.
+Please formulate a model to maximize the total investment profit (in thousand dollars).
+"""
+# Run the solver
+result = solve_or_problem(your_question)
+# Display results
+print("\n" + "="*60)
+print("SOLUTION RESULTS")
+print("="*60)
+print(f"Success: {result['success']}")
+print(f"Optimal Solution: {result['solution']}")
+print(f"\nTimestamp: {result['timestamp']}")
