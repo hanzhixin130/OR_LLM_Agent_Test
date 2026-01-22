@@ -28,17 +28,18 @@ from datetime import datetime
 
 # COMMAND ----------
 
-# Environment setup for Databricks
+# IMPORTANT: Set up environment variables BEFORE importing or_llm_eval modules
 def setup_environment():
     """
     Set up environment variables for API access
     Use Databricks secrets for production (recommended)
+    MUST be called before importing or_llm_eval modules
     """
     try:
         # Option 1: Use Databricks secrets (recommended for production)
         os.environ['OPENAI_API_KEY'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-key")
         os.environ['OPENAI_API_BASE'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-base")
-        print("API keys loaded from Databricks secrets")
+        print("✓ API keys loaded from Databricks secrets")
     except:
         # Option 2: Load from .env file (for local testing)
         from dotenv import load_dotenv
@@ -50,14 +51,21 @@ def setup_environment():
         if openai_key and openai_base:
             os.environ['OPENAI_API_KEY'] = openai_key
             os.environ['OPENAI_API_BASE'] = openai_base
-            print("API keys loaded from .env file")
+            print("✓ API keys loaded from .env file")
+            print(f"  - API Key length: {len(openai_key)} characters")
+            print(f"  - API Base: {openai_base}")
+            print(f"  - Key prefix: {openai_key[:15]}...")
         else:
-            print("Error: Could not load API keys from secrets or .env file")
-            print("Please configure Databricks secrets or create a .env file with OPENAI_API_KEY and OPENAI_API_BASE")
+            print("✗ Error: Could not load API keys from secrets or .env file")
+            print("  Please configure Databricks secrets or create a .env file with OPENAI_API_KEY and OPENAI_API_BASE")
+            raise ValueError("API keys not found")
 
+# Set up environment first
 setup_environment()
 
 # COMMAND ----------
+
+# NOW import or_llm_eval modules (after environment is set up)
 
 # Gurobi Compute Server connection parameters
 GUROBI_CONNECTION_PARAMS = {
@@ -511,15 +519,45 @@ def run_or_llm_agent(user_question=None):
                             "Starting mathematical model generation from problem description",
                             {'model': 'deepseek/deepseek-r1', 'step': 'math_model_generation'})
 
-        # Run the agent
-        success, result, math_model, executed_content = asyncio.run(
-            async_or_llm_agent(
-                test_question,
-                model_name="deepseek/deepseek-r1",
-                use_math_model=True,
-                enable_debug=True
+        # Verify API keys are set before calling agent
+        api_key = os.environ.get('OPENAI_API_KEY')
+        api_base = os.environ.get('OPENAI_API_BASE')
+        
+        if not api_key or not api_base:
+            error_msg = "API keys not found in environment. Please run setup_environment() first."
+            logger.log_agent_step("System", "error", error_msg)
+            raise ValueError(error_msg)
+        
+        print(f"  ✓ Using API Base: {api_base}")
+        print(f"  ✓ API Key configured ({len(api_key)} characters)")
+
+        # Run the agent with error handling
+        try:
+            success, result, math_model, executed_content = asyncio.run(
+                async_or_llm_agent(
+                    test_question,
+                    model_name="deepseek/deepseek-r1",
+                    use_math_model=True,
+                    enable_debug=True
+                )
             )
-        )
+        except Exception as api_error:
+            error_msg = f"API_ERROR: {str(api_error)}"
+            logger.log_agent_step("System", "error", 
+                                f"API call failed: {error_msg}",
+                                {'error_type': type(api_error).__name__})
+            print(f"\n✗ API Error: {api_error}")
+            
+            # Check if it's an authentication error
+            if "401" in str(api_error) or "User not found" in str(api_error):
+                print("\n⚠ Authentication Error:")
+                print("  Your OpenRouter API key may be invalid or expired.")
+                print("  Please check:")
+                print(f"    1. API Key in .env file (currently: {api_key[:15]}...)")
+                print("    2. Visit https://openrouter.ai/keys to verify your key")
+                print("    3. Make sure you have sufficient credits")
+            
+            raise
         
         # Log Mathematical Agent result
         if math_model:
