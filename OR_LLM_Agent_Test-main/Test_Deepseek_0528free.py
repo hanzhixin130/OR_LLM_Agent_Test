@@ -2,11 +2,13 @@ import os
 from openai import OpenAI
 import httpx
 
-# For Databricks: Set API keys here if not already set
-# os.environ['OPENAI_API_KEY'] = 'your-api-key-here'
+# ============================================================
+# FOR DATABRICKS: Uncomment the lines below
+# ============================================================
+# os.environ['OPENAI_API_KEY'] = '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'
 # os.environ['OPENAI_API_BASE'] = 'https://openrouter.ai/api/v1'
 
-# For local testing: load from .env
+# For local testing: load from .env file
 if not os.environ.get('OPENAI_API_KEY'):
     try:
         from dotenv import load_dotenv
