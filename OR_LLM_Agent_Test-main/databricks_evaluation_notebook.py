@@ -97,7 +97,7 @@ def run_evaluation_on_databricks(model_name="o3-mini",
 
         try:
             # Run evaluation using asyncio
-            success, result, math_model, executed_content = asyncio.run(
+            success, result, math_model, executed_content, execution_output, attempt_history = asyncio.run(
                 async_or_llm_agent(
                     question,
                     model_name=model_name,
