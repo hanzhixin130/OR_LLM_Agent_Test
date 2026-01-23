@@ -2,7 +2,7 @@
 
 ## Project Description
 
-**OR-LLM-Agent** is an AI-powered system that automatically solves Operations Research (OR) optimization problems using Large Language Models (LLMs) and the Gurobi optimization solver. The system takes natural language problem descriptions, generates mathematical models, creates executable Python code, and solves complex optimization problems with automatic error fixing.
+**OR-LLM-Agent** is an AI-powered system that automatically solves Operations Research (OR) optimization problems using Large Language Models (LLMs) and the Gurobi optimization solver. The system takes natural language problem descriptions (), generates mathematical models, creates executable Python code, and solves complex optimization problems with automatic error fixing.
 
 ---
 
@@ -70,10 +70,7 @@
 2. **Mathematical Modeling** → LLM generates mathematical formulation
 3. **Code Generation** → LLM converts model to Gurobi Python code
 4. **Code Execution** → System runs code with Gurobi Compute Server
-5. **Error Handling** → If errors occur, debugging agent fixes code (**default: 5 attempts** with `--debug` flag)
-   - **Attempt 1:** Initial code generation and execution
-   - **Attempts 2-5:** Error analysis and code fixes by debugging agent
-   - Each attempt is logged in `main_results.txt` with error details and code changes
+5. **Error Handling** → If errors occur, debugging agent fixes code (up to 5 attempts)
 6. **Result Extraction** → Parse solver statistics and decision variables
 7. **Output Creation** → Generate comprehensive output files in timestamped folder
 
@@ -195,11 +192,9 @@ for var in model.getVars():
 - Infeasibility resolution
 
 **Iteration Strategy:**
-- **Max Attempts:** 5 iterations (default when `enable_debug=True`)
-- **Configuration:** Set via `max_attempts` parameter in `async_or_llm_agent()` function
-- **Without Debug Mode:** Only 1 attempt (no error fixing)
-- **Strategy:** Iterative refinement with error context - each failed attempt provides feedback to next iteration
-- **Tracking:** Records all attempts with error messages and code changes in `main_results.txt`
+- **Max Attempts:** 5 iterations
+- **Strategy:** Iterative refinement with error context
+- **Tracking:** Records all attempts with error messages and code changes
 
 **Common Fixes:**
 1. **Gurobi API Errors:**
@@ -236,14 +231,14 @@ for var in model.getVars():
 ### Model Characteristics
 
 **Strengths:**
-- ✅ **Free tier available** - No usage costs
+- ✅ **Free tier available** - No usage costs (Deepseek R1 provides good balance of performance and cost)
 - ✅ **Reasoning capabilities** - Good at mathematical modeling
 - ✅ **Code generation** - Proficient in Python and Gurobi
 - ✅ **Long context** - Handles complex problem descriptions
 - ✅ **Error correction** - Effective iterative debugging
 
 **Limitations:**
-- ⚠️ **Rate limits** - Free tier may have request quotas
+- ⚠️ **Rate limits** - Free tier may have request quotas, current limits 1000 requests/day with minimum$10 credit in the account
 - ⚠️ **Response time** - Can be slower than paid models (5-15 seconds per request)
 - ⚠️ **Availability** - Free tier subject to capacity constraints
 - ⚠️ **API errors** - Occasional "User not found" (401) errors if API key invalid
@@ -422,11 +417,9 @@ python or_llm_eval_async_resilient.py --model deepseek/deepseek-r1 --debug --mat
 
 **Parameters:**
 - `--model` - Model name (default: `deepseek/deepseek-r1`)
-- `--debug` - Enable debugging mode with **5 error-fix attempts** (default: disabled, 1 attempt only)
+- `--debug` - Enable debugging mode with 5 fix attempts
 - `--math` - Generate mathematical model first (recommended)
 - `--data_path` - Path to dataset JSON (default: `data/datasets/IndustryOR.json`)
-
-**Note:** Without `--debug` flag, system makes only 1 attempt. With `--debug`, system will automatically try to fix errors up to 5 times.
 
 **Option B: Interactive Python script**
 
@@ -465,20 +458,13 @@ print(f"Output folder: {log_folder}")
 Results are saved in timestamped folder: `logs/or_llm_agent_YYYYMMDD_HHMMSS/`
 
 **Output Files:**
-1. `optimization_summary.txt` - Solver statistics and attempt summary (shows all 5 attempts if errors occurred)
+1. `optimization_summary.txt` - Solver statistics and attempt summary
 2. `decision_variables.txt` - Variable values with descriptions
 3. `gurobi_code.py` - Complete executable Gurobi code
-4. `main_results.txt` - Comprehensive results with **detailed logs for all attempts** (1-5)
-5. `agent_process_log.txt` - Detailed agent thinking process for each iteration
+4. `main_results.txt` - Comprehensive results with all attempts
+5. `agent_process_log.txt` - Detailed agent thinking process
 6. `agent_process_log.json` - Machine-readable JSON logs
 7. `sensitivity_analysis.py` - Template for parameter analysis
-
-**Attempt Tracking:** If errors occurred, `main_results.txt` will show:
-- Attempt number (1-5)
-- Success/failure status
-- Error messages
-- Execution output
-- Code snippet for each attempt
 
 ---
 
