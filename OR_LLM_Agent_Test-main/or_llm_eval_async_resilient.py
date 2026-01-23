@@ -46,6 +46,11 @@ CODE_GENERATION_SYSTEM_PROMPT = (
     "You are an operations research expert. Based on the operations research optimization problem provided by the user, construct a mathematical model and write complete, reliable Python code using Gurobi to solve the optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
     f"CRITICAL: Use Gurobi Compute Server. Start code with: GUROBI_PARAMS = {GUROBI_PARAMS}, then env = gp.Env(params=GUROBI_PARAMS), then model = gp.Model('model_name', env=env)."
+    "\n\nIMPORTANT GUROBI API USAGE:"
+    "\n- DON'T use gp.GRB.Status[model.Status] - Status is NOT subscriptable"
+    "\n- DO check status: if model.Status == gp.GRB.OPTIMAL:"
+    "\n- Status constants: gp.GRB.OPTIMAL (2), gp.GRB.INFEASIBLE (3), gp.GRB.UNBOUNDED (5)"
+    "\n- Variable values: Use var.X (capital X), not var.x"
     "\n\nREQUIRED OUTPUT FORMAT (print to console):"
     "\n1. OPTIMIZATION SUMMARY - After solving, print:"
     "\n   - Optimal objective value: model.ObjVal"
@@ -92,7 +97,15 @@ REQUEST_GUROBI_CODE_WITH_MATH_PROMPT = (
 )
 
 ERROR_FIX_PROMPT_TEMPLATE = (
-    "Code execution encountered an error, error message is as follows:\n{error_msg}\nPlease fix the code and provide the complete executable code again."
+    "Code execution encountered an error, error message is as follows:\n{error_msg}\n\n"
+    "COMMON GUROBI FIXES:\n"
+    "- DON'T use gp.GRB.Status[model.Status] - Status is not subscriptable\n"
+    "- DO use: if model.Status == gp.GRB.OPTIMAL: print('Optimal')\n"
+    "- Status codes: OPTIMAL=2, INFEASIBLE=3, UNBOUNDED=5, etc.\n"
+    "- To get status name: Use simple if-elif checks or dict mapping\n"
+    "- Variable access: Use var.X (capital X) not var.x\n"
+    "- Model info access: model.ObjVal, model.Runtime, model.NumVars, etc.\n\n"
+    "Please fix the code and provide the complete executable code again."
 )
 
 INFEASIBLE_SOLUTION_PROMPT = (
@@ -331,7 +344,7 @@ async def async_generate_math_model(user_question, model_name="o3-mini"):
     print("="*70 + "\n")
     return True, math_model
 
-async def async_generate_and_run_gurobi_code(user_question, model_name="o3-mini", math_model=None, enable_debug=False, max_attempts=3):
+async def async_generate_and_run_gurobi_code(user_question, model_name="o3-mini", math_model=None, enable_debug=False, max_attempts=5):
     """
     Generate Gurobi code either from user question directly or with math model
     """
@@ -412,7 +425,7 @@ async def async_generate_or_code_solver(messages, model_name, max_attempts):
     print(f"[Max Attempts] Reached maximum number of attempts ({max_attempts}), could not execute code successfully.")
     return False, error_msg, executed_content, execution_output, attempt_history
 
-async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model=False, enable_debug=False, max_attempts=3):
+async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model=False, enable_debug=False, max_attempts=5):
     """
     Main agent function that orchestrates math model generation and code generation
     """
