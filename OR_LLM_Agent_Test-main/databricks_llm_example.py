@@ -31,7 +31,7 @@ from datetime import datetime
 # IMPORTANT: Set up environment variables BEFORE importing or_llm_eval modules
 def setup_environment():
     """
-    Set up environment variables for API access
+    Set up environment variables for API access and Gurobi
     Use Databricks secrets for production (recommended)
     MUST be called before importing or_llm_eval modules
     """
@@ -40,32 +40,42 @@ def setup_environment():
         print("✓ API keys already set in environment")
         print(f"  - API Key length: {len(os.environ['OPENAI_API_KEY'])} characters")
         print(f"  - API Base: {os.environ['OPENAI_API_BASE']}")
-        return
+    else:
+        try:
+            # Option 1: Use Databricks secrets (recommended for production)
+            os.environ['OPENAI_API_KEY'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-key")
+            os.environ['OPENAI_API_BASE'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-base")
+            print("✓ API keys loaded from Databricks secrets")
+        except:
+            # Option 2: Load from .env file (for local testing)
+            from dotenv import load_dotenv
+            load_dotenv()
+            
+            openai_key = os.getenv('OPENAI_API_KEY')
+            openai_base = os.getenv('OPENAI_API_BASE')
+            
+            if openai_key and openai_base:
+                os.environ['OPENAI_API_KEY'] = openai_key
+                os.environ['OPENAI_API_BASE'] = openai_base
+                print("✓ API keys loaded from .env file")
+                print(f"  - API Key length: {len(openai_key)} characters")
+                print(f"  - API Base: {openai_base}")
+                print(f"  - Key prefix: {openai_key[:15]}...")
+            else:
+                print("✗ Error: Could not load API keys from secrets or .env file")
+                print("  Please configure Databricks secrets or create a .env file with OPENAI_API_KEY and OPENAI_API_BASE")
+                raise ValueError("API keys not found")
     
-    try:
-        # Option 1: Use Databricks secrets (recommended for production)
-        os.environ['OPENAI_API_KEY'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-key")
-        os.environ['OPENAI_API_BASE'] = dbutils.secrets.get(scope="your-secret-scope", key="openai-api-base")
-        print("✓ API keys loaded from Databricks secrets")
-    except:
-        # Option 2: Load from .env file (for local testing)
-        from dotenv import load_dotenv
-        load_dotenv()
-        
-        openai_key = os.getenv('OPENAI_API_KEY')
-        openai_base = os.getenv('OPENAI_API_BASE')
-        
-        if openai_key and openai_base:
-            os.environ['OPENAI_API_KEY'] = openai_key
-            os.environ['OPENAI_API_BASE'] = openai_base
-            print("✓ API keys loaded from .env file")
-            print(f"  - API Key length: {len(openai_key)} characters")
-            print(f"  - API Base: {openai_base}")
-            print(f"  - Key prefix: {openai_key[:15]}...")
-        else:
-            print("✗ Error: Could not load API keys from secrets or .env file")
-            print("  Please configure Databricks secrets or create a .env file with OPENAI_API_KEY and OPENAI_API_BASE")
-            raise ValueError("API keys not found")
+    # Set up Gurobi connection parameters if not already set
+    if not os.environ.get('GUROBI_CS_MANAGER'):
+        print("\\n✓ Setting Gurobi Compute Server parameters")
+        os.environ['GUROBI_CS_MANAGER'] = '172.19.218.14:61080'
+        os.environ['GUROBI_CS_API_ACCESS_ID'] = '49f358d8-965a-4edb-bdfe-2f146bf00485'
+        os.environ['GUROBI_CS_API_SECRET'] = '41bec68c-92c1-4faf-9c01-7d9ab82fa21f'
+        os.environ['GUROBI_CS_APP_NAME'] = 'OR_LLM_Agent_Databricks'
+        print(f"  - CSManager: {os.environ['GUROBI_CS_MANAGER']}")
+    else:
+        print("\\n✓ Gurobi parameters already set in environment")
 
 # Set up environment first
 setup_environment()
@@ -74,7 +84,7 @@ setup_environment()
 
 # NOW import or_llm_eval modules (after environment is set up)
 
-# Gurobi Compute Server connection parameters
+# Gurobi Compute Server connection parameters (for direct use in this notebook)
 GUROBI_CONNECTION_PARAMS = {
     # Compute Server connection
     "CSManager": "172.19.218.14:61080",

@@ -18,6 +18,23 @@ from utils import (
     eval_model_result
 )
 
+# Gurobi Compute Server connection parameters (can be overridden by environment variables)
+GUROBI_PARAMS = {
+    'CSManager': os.getenv('GUROBI_CS_MANAGER', '172.19.218.14:61080'),
+    'CSAPIAccessID': os.getenv('GUROBI_CS_API_ACCESS_ID', '49f358d8-965a-4edb-bdfe-2f146bf00485'),
+    'CSAPISecret': os.getenv('GUROBI_CS_API_SECRET', '41bec68c-92c1-4faf-9c01-7d9ab82fa21f'),
+    'CSAppName': os.getenv('GUROBI_CS_APP_NAME', 'OR_LLM_Agent'),
+    'CSTLSInsecure': int(os.getenv('GUROBI_CS_TLS_INSECURE', '0')),
+    'CSQueueTimeout': int(os.getenv('GUROBI_CS_QUEUE_TIMEOUT', str(30*60))),
+    'ServerTimeout': int(os.getenv('GUROBI_SERVER_TIMEOUT', '120')),
+    'CSClientLog': int(os.getenv('GUROBI_CS_CLIENT_LOG', '3')),
+    'CSPriority': int(os.getenv('GUROBI_CS_PRIORITY', '1')),
+    'OutputFlag': int(os.getenv('GUROBI_OUTPUT_FLAG', '1')),
+    'Threads': int(os.getenv('GUROBI_THREADS', '4')),
+    'MIPGap': float(os.getenv('GUROBI_MIP_GAP', '0.01')),
+    'TimeLimit': int(os.getenv('GUROBI_TIME_LIMIT', '3600')),
+}
+
 # Prompt constants
 MATH_MODEL_SYSTEM_PROMPT = (
     "You are an operations research expert. Based on the optimization problem provided by the user, construct a mathematical model that effectively models the original problem using mathematical (linear programming) expressions."
@@ -28,14 +45,14 @@ MATH_MODEL_SYSTEM_PROMPT = (
 CODE_GENERATION_SYSTEM_PROMPT = (
     "You are an operations research expert. Based on the operations research optimization problem provided by the user, construct a mathematical model and write complete, reliable Python code using Gurobi to solve the optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
-    "IMPORTANT: Always use Gurobi Compute Server by creating environment first with gp.Env(params=GUROBI_PARAMS) where GUROBI_PARAMS contains CSManager, CSAPIAccessID, CSAPISecret, and other connection parameters."
+    f"CRITICAL: Use Gurobi Compute Server. Start code with: GUROBI_PARAMS = {GUROBI_PARAMS}, then env = gp.Env(params=GUROBI_PARAMS), then model = gp.Model('model_name', env=env)."
     "Output in ```python\n{code}\n``` format without code explanation."
 )
 
 REQUEST_GUROBI_CODE_WITH_MATH_PROMPT = (
     "Based on the above mathematical model, write complete, reliable Python code using Gurobi to solve this operations research optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
-    "CRITICAL: Use Gurobi Compute Server connection. First create environment with: env = gp.Env(params={'CSManager': '172.19.218.14:61080', 'CSAPIAccessID': '49f358d8-965a-4edb-bdfe-2f146bf00485', 'CSAPISecret': '41bec68c-92c1-4faf-9c01-7d9ab82fa21f', 'OutputFlag': 1}), then model = gp.Model('model_name', env=env)."
+    f"CRITICAL: Use Gurobi Compute Server. Start code with: GUROBI_PARAMS = {GUROBI_PARAMS}, then env = gp.Env(params=GUROBI_PARAMS), then model = gp.Model('model_name', env=env)."
     "Output in ```python\n{code}\n``` format without code explanation."
 )
 
