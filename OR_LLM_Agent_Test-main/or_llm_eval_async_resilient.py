@@ -356,27 +356,43 @@ async def async_generate_and_run_gurobi_code(user_question, model_name="o3-mini"
         # Use the debug-enabled version with multiple attempts
         actual_attemps = max_attempts
 
-    is_solve_success, result, executed_content, execution_output = await async_generate_or_code_solver(messages, model_name, actual_attemps)
+    is_solve_success, result, executed_content, execution_output, attempt_history = await async_generate_or_code_solver(messages, model_name, actual_attemps)
     messages.append({"role": "assistant", "content": executed_content})
-    return is_solve_success, result, messages, executed_content, execution_output
+    return is_solve_success, result, messages, executed_content, execution_output, attempt_history
 
 async def async_generate_or_code_solver(messages, model_name, max_attempts):
     """
     Async version that handles LLM failures gracefully with multiple attempts to fix code errors
+    Returns: success, result, executed_content, execution_output, attempt_history
     """
+    attempt_history = []
+    
     success, gurobi_code = await async_query_llm(messages, model_name)
     if not success:
         print(f"[Code Generation] ✗ LLM failed to generate Gurobi code: {gurobi_code}")
-        return False, f"CODE_GEN_ERROR: {gurobi_code}", ""
+        return False, f"CODE_GEN_ERROR: {gurobi_code}", "", "", attempt_history
 
     executed_content = f"{gurobi_code}"
     attempt = 0
     execution_output = ""
+    
     while attempt < max_attempts:
         #error_msg is the error message when code execution failed, otherwise it is the best objective value
         success_exec, error_msg, execution_output = await async_extract_and_execute_python_code(executed_content)
+        
+        # Record this attempt
+        attempt_info = {
+            'attempt_number': attempt + 1,
+            'success': success_exec,
+            'result': error_msg if success_exec else 'FAILED',
+            'error_message': error_msg if not success_exec else None,
+            'code_snippet': executed_content[:500] + '...' if len(executed_content) > 500 else executed_content,
+            'execution_output': execution_output[:500] + '...' if len(execution_output) > 500 else execution_output
+        }
+        attempt_history.append(attempt_info)
+        
         if success_exec:
-            return True, error_msg, executed_content, execution_output
+            return True, error_msg, executed_content, execution_output, attempt_history
 
         print(f"\n[Attempt {attempt + 1}] ✗ Attempt failed, requesting LLM to fix code...\n")
 
@@ -386,7 +402,7 @@ async def async_generate_or_code_solver(messages, model_name, max_attempts):
         success, gurobi_code = await async_query_llm(messages, model_name)
         if not success:
             print(f"[Code Generation] ✗ LLM failed to generate Gurobi code: {gurobi_code}")
-            return False, f"CODE_GEN_ERROR: {gurobi_code}", "", ""
+            return False, f"CODE_GEN_ERROR: {gurobi_code}", "", "", attempt_history
         
         executed_content = f"{gurobi_code}"
 
@@ -394,22 +410,23 @@ async def async_generate_or_code_solver(messages, model_name, max_attempts):
         attempt += 1
 
     print(f"[Max Attempts] Reached maximum number of attempts ({max_attempts}), could not execute code successfully.")
-    return False, error_msg, executed_content, execution_output
+    return False, error_msg, executed_content, execution_output, attempt_history
 
 async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model=False, enable_debug=False, max_attempts=3):
     """
     Main agent function that orchestrates math model generation and code generation
     """
     math_model = None
+    attempt_history = []
     
     # Step 1: Generate math model if requested
     if use_math_model:
         success, math_model = await async_generate_math_model(user_question, model_name)
         if not success:
-            return False, math_model, None, "", ""
+            return False, math_model, None, "", "", attempt_history
     
     # Step 2: Generate and execute Gurobi code
-    is_solve_success, result, messages, executed_content, execution_output = await async_generate_and_run_gurobi_code(
+    is_solve_success, result, messages, executed_content, execution_output, attempt_history = await async_generate_and_run_gurobi_code(
         user_question, model_name, math_model, enable_debug, max_attempts
     )
     
@@ -420,14 +437,16 @@ async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model
                 print('\n[Debug] ⚠ Warning: No valid numerical solution found - attempting to fix infeasible solution')
                 # Try to fix infeasible solution
                 messages.append({"role": "user", "content": INFEASIBLE_SOLUTION_PROMPT})
-                is_solve_success, result, executed_content, execution_output = await async_generate_or_code_solver(messages, model_name, max_attempts=1)
+                is_solve_success, result, executed_content, execution_output, debug_attempts = await async_generate_or_code_solver(messages, model_name, max_attempts=1)
+                attempt_history.extend(debug_attempts)
         else:
             if not result.startswith("CODE_GEN_ERROR"):
                 print('\n[Debug] ⚠ Warning: Maximum debug attempts reached - requesting model review')
                 messages.append({"role": "user", "content": MAX_ATTEMPT_ERROR_PROMPT})
-                is_solve_success, result, executed_content, execution_output = await async_generate_or_code_solver(messages, model_name, max_attempts=2)
+                is_solve_success, result, executed_content, execution_output, debug_attempts = await async_generate_or_code_solver(messages, model_name, max_attempts=2)
+                attempt_history.extend(debug_attempts)
     
-    return is_solve_success, result, math_model, executed_content, execution_output
+    return is_solve_success, result, math_model, executed_content, execution_output, attempt_history
 
 
 async def process_single_case(i, d, args):
@@ -438,7 +457,7 @@ async def process_single_case(i, d, args):
     failure_reason = None
     
     try:
-        is_solve_success, llm_result, math_model, executed_content, execution_output = await async_or_llm_agent(
+        is_solve_success, llm_result, math_model, executed_content, execution_output, attempt_history = await async_or_llm_agent(
             user_question, 
             args.model, 
             use_math_model=args.math,

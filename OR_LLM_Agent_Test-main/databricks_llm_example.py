@@ -488,15 +488,16 @@ if __name__ == "__main__":
 
 # COMMAND ----------
 
-def save_optimization_summary(success, result, math_model, execution_output, log_folder):
+def save_optimization_summary(success, result, math_model, execution_output, attempt_history, log_folder):
     """
-    Save optimization summary with all key metrics from Gurobi
+    Save optimization summary with all key metrics from Gurobi and attempt history
     
     Args:
         success: Whether optimization was successful
         result: The optimal solution value
         math_model: The mathematical model generated
         execution_output: Console output from Gurobi execution
+        attempt_history: List of all attempts made
         log_folder: Folder to save the summary
     """
     summary_file = os.path.join(log_folder, "optimization_summary.txt")
@@ -525,7 +526,17 @@ def save_optimization_summary(success, result, math_model, execution_output, log
         f.write("="*80 + "\n")
         f.write(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
         f.write(f"Status: {'✓ SUCCESS' if success else '✗ FAILED'}\n")
+        f.write(f"Total Attempts: {len(attempt_history)}\n")
         f.write("="*80 + "\n\n")
+        
+        # ATTEMPT SUMMARY
+        if attempt_history:
+            f.write("ATTEMPT SUMMARY:\n")
+            f.write("-"*80 + "\n")
+            for attempt in attempt_history:
+                status_icon = '✓' if attempt['success'] else '✗'
+                f.write(f"  Attempt {attempt['attempt_number']}: {status_icon} {attempt['result']}\n")
+            f.write("-"*80 + "\n\n")
         
         # GUROBI SOLVER STATISTICS
         f.write("GUROBI SOLVER STATISTICS:\n")
@@ -554,6 +565,7 @@ def save_optimization_summary(success, result, math_model, execution_output, log
         f.write("  4. sensitivity_analysis.py     - Template for sensitivity analysis\n")
         f.write("  5. optimization_summary.txt    - This file\n")
         f.write("  6. gurobi_code.py              - Full executable Gurobi code\n")
+        f.write("  7. main_results.txt            - Complete results with all attempts\n")
         f.write("-"*80 + "\n\n")
         
         # INTERPRETATION GUIDE
@@ -645,7 +657,7 @@ def run_or_llm_agent(user_question=None):
 
         # Run the agent with error handling
         try:
-            success, result, math_model, executed_content, execution_output = asyncio.run(
+            success, result, math_model, executed_content, execution_output, attempt_history = asyncio.run(
                 async_or_llm_agent(
                     test_question,
                     model_name="deepseek/deepseek-r1-0528:free",
@@ -730,7 +742,7 @@ def run_or_llm_agent(user_question=None):
         logger.save_json_logs()
         
         # 2. Save optimization summary
-        save_optimization_summary(success, result, math_model, execution_output, logger.log_folder)
+        save_optimization_summary(success, result, math_model, execution_output, attempt_history, logger.log_folder)
         
         # 3. Extract and save decision variables
         if executed_content:
@@ -747,28 +759,66 @@ def run_or_llm_agent(user_question=None):
             # 5. Create sensitivity analysis template
             create_sensitivity_analysis_template(executed_content, logger.log_folder, test_question)
         
-        # 6. Save main results file
+        # 6. Save main results file with all attempts
         main_results_file = os.path.join(logger.log_folder, "main_results.txt")
         with open(main_results_file, "w", encoding='utf-8') as f:
-            f.write(f"QUESTION:\n{test_question}\n\n")
-            f.write("="*70 + "\n")
+            f.write("="*80 + "\n")
             f.write("OR-LLM-AGENT EVALUATION RESULTS\n")
-            f.write("="*70 + "\n")
+            f.write("="*80 + "\n")
             f.write(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-            f.write(f"Model: deepseek/deepseek-r1\n")
-            f.write(f"Success: {success}\n")
-            f.write(f"Optimal Solution: {result}\n\n")
+            f.write(f"Model: deepseek/deepseek-r1-0528:free\n")
+            f.write(f"Final Status: {'✓ SUCCESS' if success else '✗ FAILED'}\n")
+            f.write(f"Final Optimal Solution: {result}\n")
+            f.write(f"Total Attempts: {len(attempt_history)}\n")
+            f.write("="*80 + "\n\n")
             
+            f.write("QUESTION:\n")
+            f.write("-"*80 + "\n")
+            f.write(f"{test_question}\n")
+            f.write("-"*80 + "\n\n")
+            
+            # Write all attempts information
+            if attempt_history:
+                f.write("="*80 + "\n")
+                f.write("ALL ATTEMPTS DETAILS\n")
+                f.write("="*80 + "\n\n")
+                
+                for attempt in attempt_history:
+                    f.write(f"{'='*80}\n")
+                    f.write(f"ATTEMPT #{attempt['attempt_number']}\n")
+                    f.write(f"{'='*80}\n")
+                    f.write(f"Status: {'✓ SUCCESS' if attempt['success'] else '✗ FAILED'}\n")
+                    f.write(f"Result: {attempt['result']}\n")
+                    
+                    if attempt.get('error_message'):
+                        f.write(f"\nError Message:\n")
+                        f.write(f"{'-'*80}\n")
+                        f.write(f"{attempt['error_message']}\n")
+                        f.write(f"{'-'*80}\n")
+                    
+                    if attempt.get('execution_output'):
+                        f.write(f"\nExecution Output:\n")
+                        f.write(f"{'-'*80}\n")
+                        f.write(f"{attempt['execution_output']}\n")
+                        f.write(f"{'-'*80}\n")
+                    
+                    f.write(f"\nCode Snippet (first 500 chars):\n")
+                    f.write(f"{'-'*80}\n")
+                    f.write(f"{attempt['code_snippet']}\n")
+                    f.write(f"{'-'*80}\n\n")
+            
+            # Mathematical model
             if math_model:
-                f.write("="*70 + "\n")
+                f.write("="*80 + "\n")
                 f.write("MATHEMATICAL MODEL:\n")
-                f.write("="*70 + "\n")
+                f.write("="*80 + "\n")
                 f.write(str(math_model) + "\n\n")
             
+            # Final successful code
             if executed_content:
-                f.write("="*70 + "\n")
-                f.write("GUROBI PYTHON CODE:\n")
-                f.write("="*70 + "\n")
+                f.write("="*80 + "\n")
+                f.write("FINAL GUROBI PYTHON CODE:\n")
+                f.write("="*80 + "\n")
                 f.write(str(executed_content) + "\n\n")
         
         print(f"\n✓ Main results saved to: {main_results_file}")
