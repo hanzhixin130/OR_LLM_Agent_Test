@@ -46,14 +46,49 @@ CODE_GENERATION_SYSTEM_PROMPT = (
     "You are an operations research expert. Based on the operations research optimization problem provided by the user, construct a mathematical model and write complete, reliable Python code using Gurobi to solve the optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
     f"CRITICAL: Use Gurobi Compute Server. Start code with: GUROBI_PARAMS = {GUROBI_PARAMS}, then env = gp.Env(params=GUROBI_PARAMS), then model = gp.Model('model_name', env=env)."
-    "Output in ```python\n{code}\n``` format without code explanation."
+    "\n\nREQUIRED OUTPUT FORMAT (print to console):"
+    "\n1. OPTIMIZATION SUMMARY - After solving, print:"
+    "\n   - Optimal objective value: model.ObjVal"
+    "\n   - Solution status: model.Status (with status name)"
+    "\n   - Runtime: model.Runtime (seconds)"
+    "\n   - MIP Gap: model.MIPGap (if applicable)"
+    "\n   - Number of variables: model.NumVars"
+    "\n   - Number of constraints: model.NumConstrs"
+    "\n   - Number of nonzeros: model.NumNZs"
+    "\n   - Presolve removed rows/columns: model.PresolveRemovedRows, model.PresolvedRemovedCols"
+    "\n   - Simplex iterations: model.IterCount (if applicable)"
+    "\n   - Node count: model.NodeCount (if MIP)"
+    "\n   - Heuristics found: Check model attributes"
+    "\n\n2. DECISION VARIABLES - For each variable with non-zero value:"
+    "\n   - Variable name"
+    "\n   - Variable definition/meaning (as comment in code)"
+    "\n   - Optimal value: var.X"
+    "\n   - Format: 'Variable_Name = Value  # Variable description'"
+    "\n\nOutput in ```python\n{code}\n``` format without code explanation."
 )
 
 REQUEST_GUROBI_CODE_WITH_MATH_PROMPT = (
     "Based on the above mathematical model, write complete, reliable Python code using Gurobi to solve this operations research optimization problem."
     "The code should include necessary model construction, variable definition, constraint addition, objective function setting, solving, and result output."
     f"CRITICAL: Use Gurobi Compute Server. Start code with: GUROBI_PARAMS = {GUROBI_PARAMS}, then env = gp.Env(params=GUROBI_PARAMS), then model = gp.Model('model_name', env=env)."
-    "Output in ```python\n{code}\n``` format without code explanation."
+    "\n\nREQUIRED OUTPUT FORMAT (print to console):"
+    "\n1. OPTIMIZATION SUMMARY - After solving, print:"
+    "\n   print('\\n=== OPTIMIZATION SUMMARY ===')"
+    "\n   print(f'Optimal Objective: {model.ObjVal}')"
+    "\n   print(f'Solution Status: {model.Status}')"
+    "\n   print(f'Runtime: {model.Runtime:.2f} seconds')"
+    "\n   print(f'MIP Gap: {model.MIPGap:.4f}' if model.IsMIP else 'N/A')"
+    "\n   print(f'Variables: {model.NumVars}')"
+    "\n   print(f'Constraints: {model.NumConstrs}')"
+    "\n   print(f'Nonzeros: {model.NumNZs}')"
+    "\n   print(f'Simplex Iterations: {model.IterCount}')"
+    "\n   if model.IsMIP: print(f'Nodes Explored: {model.NodeCount}')"
+    "\n\n2. DECISION VARIABLES - Print all variable values:"
+    "\n   print('\\n=== DECISION VARIABLES ===')"
+    "\n   for var in model.getVars():"
+    "\n       if abs(var.X) > 1e-6:  # Only non-zero values"
+    "\n           print(f'{var.VarName} = {var.X:.4f}  # [Add variable description]')"
+    "\n\nOutput in ```python\n{code}\n``` format without code explanation."
 )
 
 ERROR_FIX_PROMPT_TEMPLATE = (
@@ -205,7 +240,7 @@ async def async_extract_and_execute_python_code(text_content):
 
     if not python_code_blocks:
         print("[Code Extraction] No Python code blocks found.")
-        return False, "No Python code blocks found"
+        return False, "No Python code blocks found", ""
 
     for code_block in python_code_blocks:
         code_block = code_block.strip()
@@ -244,7 +279,7 @@ async def async_extract_and_execute_python_code(text_content):
                     await proc.wait()
                 except:
                     pass
-                return False, "Code execution timeout (60 seconds) - possible infinite loop"
+                return False, "Code execution timeout (60 seconds) - possible infinite loop", ""
             
             if proc.returncode == 0:
                 print("[Code Execution] ✓ Python code executed successfully\n")
@@ -257,22 +292,23 @@ async def async_extract_and_execute_python_code(text_content):
                     print(f"\n[Result] ✓ Best objective value: {best_obj}")
                 else:
                     print("\n[Result] ⚠ No optimal solution value found")
-                return True, str(best_obj)
+                return True, str(best_obj), stdout_str
             else:
                 print(f"[Code Execution] ✗ Python code execution failed\n")
                 print("[Error Message]")
-                print(stderr.decode())
-                return False, stderr.decode()
+                stderr_str = stderr.decode()
+                print(stderr_str)
+                return False, stderr_str, ""
 
         except Exception as e:
             print(f"[Code Execution] ✗ Error occurred while executing Python code: {e}")
-            return False, str(e)
+            return False, str(e), ""
         finally:
             if 'temp_file_path' in locals() and os.path.exists(temp_file_path):
                 os.remove(temp_file_path)
         print("-" * 70)
 
-    return False, "No valid code blocks executed"
+    return False, "No valid code blocks executed", ""
 
 async def async_generate_math_model(user_question, model_name="o3-mini"):
     """
@@ -320,9 +356,9 @@ async def async_generate_and_run_gurobi_code(user_question, model_name="o3-mini"
         # Use the debug-enabled version with multiple attempts
         actual_attemps = max_attempts
 
-    is_solve_success, result, executed_content = await async_generate_or_code_solver(messages, model_name, actual_attemps)
+    is_solve_success, result, executed_content, execution_output = await async_generate_or_code_solver(messages, model_name, actual_attemps)
     messages.append({"role": "assistant", "content": executed_content})
-    return is_solve_success, result, messages, executed_content
+    return is_solve_success, result, messages, executed_content, execution_output
 
 async def async_generate_or_code_solver(messages, model_name, max_attempts):
     """
@@ -335,11 +371,12 @@ async def async_generate_or_code_solver(messages, model_name, max_attempts):
 
     executed_content = f"{gurobi_code}"
     attempt = 0
+    execution_output = ""
     while attempt < max_attempts:
         #error_msg is the error message when code execution failed, otherwise it is the best objective value
-        success_exec, error_msg = await async_extract_and_execute_python_code(executed_content)
+        success_exec, error_msg, execution_output = await async_extract_and_execute_python_code(executed_content)
         if success_exec:
-            return True, error_msg, executed_content
+            return True, error_msg, executed_content, execution_output
 
         print(f"\n[Attempt {attempt + 1}] ✗ Attempt failed, requesting LLM to fix code...\n")
 
@@ -349,7 +386,7 @@ async def async_generate_or_code_solver(messages, model_name, max_attempts):
         success, gurobi_code = await async_query_llm(messages, model_name)
         if not success:
             print(f"[Code Generation] ✗ LLM failed to generate Gurobi code: {gurobi_code}")
-            return False, f"CODE_GEN_ERROR: {gurobi_code}", ""
+            return False, f"CODE_GEN_ERROR: {gurobi_code}", "", ""
         
         executed_content = f"{gurobi_code}"
 
@@ -357,7 +394,7 @@ async def async_generate_or_code_solver(messages, model_name, max_attempts):
         attempt += 1
 
     print(f"[Max Attempts] Reached maximum number of attempts ({max_attempts}), could not execute code successfully.")
-    return False, error_msg, executed_content
+    return False, error_msg, executed_content, execution_output
 
 async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model=False, enable_debug=False, max_attempts=3):
     """
@@ -369,10 +406,10 @@ async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model
     if use_math_model:
         success, math_model = await async_generate_math_model(user_question, model_name)
         if not success:
-            return False, math_model, None, ""
+            return False, math_model, None, "", ""
     
     # Step 2: Generate and execute Gurobi code
-    is_solve_success, result, messages, executed_content = await async_generate_and_run_gurobi_code(
+    is_solve_success, result, messages, executed_content, execution_output = await async_generate_and_run_gurobi_code(
         user_question, model_name, math_model, enable_debug, max_attempts
     )
     
@@ -383,14 +420,14 @@ async def async_or_llm_agent(user_question, model_name="o3-mini", use_math_model
                 print('\n[Debug] ⚠ Warning: No valid numerical solution found - attempting to fix infeasible solution')
                 # Try to fix infeasible solution
                 messages.append({"role": "user", "content": INFEASIBLE_SOLUTION_PROMPT})
-                is_solve_success, result, executed_content = await async_generate_or_code_solver(messages, model_name, max_attempts=1)
+                is_solve_success, result, executed_content, execution_output = await async_generate_or_code_solver(messages, model_name, max_attempts=1)
         else:
             if not result.startswith("CODE_GEN_ERROR"):
                 print('\n[Debug] ⚠ Warning: Maximum debug attempts reached - requesting model review')
                 messages.append({"role": "user", "content": MAX_ATTEMPT_ERROR_PROMPT})
-                is_solve_success, result, executed_content = await async_generate_or_code_solver(messages, model_name, max_attempts=2)
+                is_solve_success, result, executed_content, execution_output = await async_generate_or_code_solver(messages, model_name, max_attempts=2)
     
-    return is_solve_success, result, math_model, executed_content
+    return is_solve_success, result, math_model, executed_content, execution_output
 
 
 async def process_single_case(i, d, args):
@@ -401,7 +438,7 @@ async def process_single_case(i, d, args):
     failure_reason = None
     
     try:
-        is_solve_success, llm_result, math_model, executed_content = await async_or_llm_agent(
+        is_solve_success, llm_result, math_model, executed_content, execution_output = await async_or_llm_agent(
             user_question, 
             args.model, 
             use_math_model=args.math,

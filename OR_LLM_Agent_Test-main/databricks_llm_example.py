@@ -321,17 +321,49 @@ class AgentLogger:
 
 # COMMAND ----------
 
-def extract_and_save_variables(gurobi_code, log_folder):
+def extract_and_save_variables(gurobi_code, execution_output, log_folder):
     """
-    Extract decision variables from Gurobi code and save to file
+    Extract decision variables from Gurobi code and execution output
     
     Args:
         gurobi_code: The generated Gurobi Python code
+        execution_output: Console output from code execution
         log_folder: Folder to save the variables file
     """
     import re
     
     variables = []
+    variable_values = {}
+    
+    # Parse execution output for variable values
+    if execution_output and "=== DECISION VARIABLES ===" in execution_output:
+        lines = execution_output.split('\n')
+        in_var_section = False
+        for line in lines:
+            if "=== DECISION VARIABLES ===" in line:
+                in_var_section = True
+                continue
+            if in_var_section and "===" in line:
+                break
+            if in_var_section and '=' in line:
+                # Parse format: "Variable_Name = Value  # Description"
+                try:
+                    if '#' in line:
+                        parts = line.split('#')
+                        var_part = parts[0].strip()
+                        description = parts[1].strip()
+                    else:
+                        var_part = line.strip()
+                        description = "No description"
+                    
+                    if '=' in var_part:
+                        var_name, var_value = var_part.split('=', 1)
+                        variable_values[var_name.strip()] = {
+                            'value': float(var_value.strip()),
+                            'description': description
+                        }
+                except Exception as e:
+                    pass
     
     # Extract variable declarations (addVar, addVars patterns)
     var_patterns = [
@@ -344,20 +376,36 @@ def extract_and_save_variables(gurobi_code, log_folder):
         matches = re.finditer(pattern, gurobi_code)
         for match in matches:
             var_name = match.group(1) if match.lastindex >= 1 else "unknown"
-            variables.append(var_name)
+            if var_name not in variables:
+                variables.append(var_name)
     
-    # Save variables file
+    # Save variables file with comprehensive information
     var_file = os.path.join(log_folder, "decision_variables.txt")
     with open(var_file, "w", encoding='utf-8') as f:
-        f.write("="*60 + "\n")
-        f.write("DECISION VARIABLES\n")
-        f.write("="*60 + "\n")
-        f.write(f"Extracted from generated Gurobi code\n")
-        f.write(f"Total variables found: {len(variables)}\n")
-        f.write("="*60 + "\n\n")
+        f.write("="*80 + "\n")
+        f.write("DECISION VARIABLES REPORT\n")
+        f.write("="*80 + "\n")
+        f.write(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write(f"Total variables defined: {len(variables)}\n")
+        f.write(f"Non-zero variables: {len(variable_values)}\n")
+        f.write("="*80 + "\n\n")
         
+        if variable_values:
+            f.write("VARIABLE VALUES (Non-zero only):\n")
+            f.write("-"*80 + "\n")
+            f.write(f"{'Variable Name':<35} {'Value':<15} {'Description'}\n")
+            f.write("-"*80 + "\n")
+            for var_name, var_info in sorted(variable_values.items()):
+                f.write(f"{var_name:<35} {var_info['value']:<15.4f} {var_info['description']}\n")
+            f.write("-"*80 + "\n\n")
+        
+        f.write("\nALL VARIABLES DEFINED IN CODE:\n")
+        f.write("-"*80 + "\n")
         for idx, var in enumerate(variables, 1):
-            f.write(f"{idx}. {var}\n")
+            value_str = ""
+            if var in variable_values:
+                value_str = f" = {variable_values[var]['value']:.4f}"
+            f.write(f"{idx:3d}. {var}{value_str}\n")
             
     print(f"✓ Decision variables saved to: {var_file}")
     return var_file
@@ -440,40 +488,87 @@ if __name__ == "__main__":
 
 # COMMAND ----------
 
-def save_optimization_summary(success, result, math_model, log_folder):
+def save_optimization_summary(success, result, math_model, execution_output, log_folder):
     """
-    Save optimization summary with all key metrics
+    Save optimization summary with all key metrics from Gurobi
     
     Args:
         success: Whether optimization was successful
         result: The optimal solution value
         math_model: The mathematical model generated
+        execution_output: Console output from Gurobi execution
         log_folder: Folder to save the summary
     """
     summary_file = os.path.join(log_folder, "optimization_summary.txt")
     
+    # Parse Gurobi statistics from execution output
+    gurobi_stats = {}
+    if execution_output and "=== OPTIMIZATION SUMMARY ===" in execution_output:
+        lines = execution_output.split('\n')
+        in_summary_section = False
+        for line in lines:
+            if "=== OPTIMIZATION SUMMARY ===" in line:
+                in_summary_section = True
+                continue
+            if in_summary_section and "===" in line:
+                break
+            if in_summary_section and ':' in line:
+                try:
+                    key, value = line.split(':', 1)
+                    gurobi_stats[key.strip()] = value.strip()
+                except:
+                    pass
+    
     with open(summary_file, "w", encoding='utf-8') as f:
-        f.write("="*70 + "\n")
-        f.write("OPTIMIZATION SUMMARY\n")
-        f.write("="*70 + "\n")
-        f.write(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\\n")
-        f.write(f"Success: {'✓ Yes' if success else '✗ No'}\\n")
-        f.write(f"Optimal Solution Value: {result}\\n")
-        f.write("="*70 + "\n\n")
+        f.write("="*80 + "\n")
+        f.write("OPTIMIZATION SUMMARY REPORT\n")
+        f.write("="*80 + "\n")
+        f.write(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write(f"Status: {'✓ SUCCESS' if success else '✗ FAILED'}\n")
+        f.write("="*80 + "\n\n")
         
+        # GUROBI SOLVER STATISTICS
+        f.write("GUROBI SOLVER STATISTICS:\n")
+        f.write("-"*80 + "\n")
+        if gurobi_stats:
+            for key, value in gurobi_stats.items():
+                f.write(f"  {key:<30}: {value}\n")
+        else:
+            f.write(f"  Optimal Objective Value: {result}\n")
+            f.write(f"  (Note: Enable detailed output in generated code for full statistics)\n")
+        f.write("-"*80 + "\n\n")
+        
+        # MATHEMATICAL MODEL
         if math_model:
-            f.write("MATHEMATICAL MODEL:\\n")
-            f.write("-"*70 + "\n")
+            f.write("MATHEMATICAL MODEL:\n")
+            f.write("-"*80 + "\n")
             f.write(str(math_model))
-            f.write("\n" + "-"*70 + "\n\n")
+            f.write("\n" + "-"*80 + "\n\n")
         
-        f.write("\\nFILES GENERATED:\\n")
-        f.write("  1. agent_process_log.txt - Detailed agent thinking/action log\\n")
-        f.write("  2. agent_process_log.json - Machine-readable log\\n")
-        f.write("  3. decision_variables.txt - Extracted decision variables\\n")
-        f.write("  4. sensitivity_analysis.py - Template for sensitivity analysis\\n")
-        f.write("  5. optimization_summary.txt - This file\\n")
-        f.write("  6. gurobi_code.py - Full executable Gurobi code\\n")
+        # FILE REFERENCES
+        f.write("GENERATED FILES:\n")
+        f.write("-"*80 + "\n")
+        f.write("  1. agent_process_log.txt       - Detailed agent thinking/action log\n")
+        f.write("  2. agent_process_log.json      - Machine-readable log\n")
+        f.write("  3. decision_variables.txt      - Variable definitions and values\n")
+        f.write("  4. sensitivity_analysis.py     - Template for sensitivity analysis\n")
+        f.write("  5. optimization_summary.txt    - This file\n")
+        f.write("  6. gurobi_code.py              - Full executable Gurobi code\n")
+        f.write("-"*80 + "\n\n")
+        
+        # INTERPRETATION GUIDE
+        f.write("KEY METRICS EXPLANATION:\n")
+        f.write("-"*80 + "\n")
+        f.write("  • Optimal Objective: Final value of the objective function\n")
+        f.write("  • Solution Status: Model status (2=Optimal, 3=Infeasible, etc.)\n")
+        f.write("  • Runtime: Total time spent solving (seconds)\n")
+        f.write("  • MIP Gap: Optimality gap for MIP problems (smaller = better)\n")
+        f.write("  • Variables: Total number of decision variables\n")
+        f.write("  • Constraints: Total number of constraints\n")
+        f.write("  • Nonzeros: Non-zero coefficients in constraint matrix\n")
+        f.write("  • Simplex Iterations: Iterations for LP\n")
+        f.write("  • Nodes Explored: Branch-and-bound nodes for MIP\n")
+        f.write("-"*80 + "\n")
         
     print(f"✓ Optimization summary saved to: {summary_file}")
     return summary_file
@@ -550,7 +645,7 @@ def run_or_llm_agent(user_question=None):
 
         # Run the agent with error handling
         try:
-            success, result, math_model, executed_content = asyncio.run(
+            success, result, math_model, executed_content, execution_output = asyncio.run(
                 async_or_llm_agent(
                     test_question,
                     model_name="deepseek/deepseek-r1-0528:free",
@@ -635,11 +730,11 @@ def run_or_llm_agent(user_question=None):
         logger.save_json_logs()
         
         # 2. Save optimization summary
-        save_optimization_summary(success, result, math_model, logger.log_folder)
+        save_optimization_summary(success, result, math_model, execution_output, logger.log_folder)
         
         # 3. Extract and save decision variables
         if executed_content:
-            extract_and_save_variables(executed_content, logger.log_folder)
+            extract_and_save_variables(executed_content, execution_output, logger.log_folder)
             
             # 4. Save full Gurobi code as executable Python file
             gurobi_code_file = os.path.join(logger.log_folder, "gurobi_code.py")
