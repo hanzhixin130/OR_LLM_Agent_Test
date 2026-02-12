@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  or-llm-web:
+    build:
+      context: ..
+      dockerfile: web_interface/Dockerfile
+    container_name: or-llm-web-interface
+    ports:
+      - "8000:8000"
+    environment:
+      # API Keys - Load from .env file
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      
+      # Gurobi Configuration (if needed)
+      - GRB_LICENSE_FILE=${GRB_LICENSE_FILE:-}
+      - GUROBI_CS_MANAGER=${GUROBI_CS_MANAGER:-}
+      
+      # Application settings
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - WORKERS=${WORKERS:-1}
+      - HOST=${HOST:-0.0.0.0}
+      - PORT=${PORT:-8000}
+    volumes:
+      # Mount source code for development (with corrected paths)
+      - ../or_llm_eval.py:/app/or_llm_eval.py:ro
+      - ../or_llm_eval_async_resilient.py:/app/or_llm_eval_async_resilient.py:ro
+      - ../utils.py:/app/utils.py:ro
+      - ./app.py:/app/app.py
+      - ./static:/app/static
+      
+      # Mount data directory (optional, read-only)
+      - ../data:/app/data:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - or-llm-network
+
+networks:
+  or-llm-network:
+    driver: bridge

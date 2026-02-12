@@ -240,7 +240,7 @@ for var in model.getVars():
 **Limitations:**
 - ⚠️ **Rate limits** - Free tier may have request quotas, current limits 1000 requests/day with minimum$10 credit in the account
 - ⚠️ **Response time** - Can be slower than paid models (5-15 seconds per request)
-- ⚠️ **Availability** - Free tier subject to capacity constraints
+- ⚠️ **Availability** - Free tier subject to capacity constraints, if the reasoning process take too long, it may time out
 - ⚠️ **API errors** - Occasional "User not found" (401) errors if API key invalid
 - ⚠️ **No streaming** - Responses not streamed in real-time
 

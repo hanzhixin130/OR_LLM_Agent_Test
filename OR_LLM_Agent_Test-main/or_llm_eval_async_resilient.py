@@ -35,6 +35,13 @@ GUROBI_PARAMS = {
     'TimeLimit': int(os.getenv('GUROBI_TIME_LIMIT', '3600')),
 }
 
+# Model presets for easy selection
+MODEL_PRESETS = {
+    'deepseek-free': 'openrouter/deepseek/deepseek-r1-0528:free',
+    'claude-sonnet': 'claude-3-5-sonnet-20241022',
+    'gpt-4': 'gpt-4',
+}
+
 # Prompt constants
 MATH_MODEL_SYSTEM_PROMPT = (
     "You are an operations research expert. Based on the optimization problem provided by the user, construct a mathematical model that effectively models the original problem using mathematical (linear programming) expressions."
@@ -123,13 +130,14 @@ MAX_ATTEMPT_ERROR_PROMPT = (
 # Global client variables (will be initialized on first use)
 openai_client = None
 anthropic_client = None
+openrouter_client = None
 
 def initialize_clients():
     """
     Initialize API clients with current environment variables.
     This allows environment variables to be set programmatically before client creation.
     """
-    global openai_client, anthropic_client
+    global openai_client, anthropic_client, openrouter_client
     
     # Only load .env if keys aren't already set (allows Databricks to set them first)
     if not os.environ.get('OPENAI_API_KEY'):
@@ -138,7 +146,6 @@ def initialize_clients():
             load_dotenv()
         except ImportError:
             pass  # dotenv not available in some environments
-    global openai_client, anthropic_client
     
     # OpenAI API setup
     openai_api_data = dict(
@@ -149,6 +156,12 @@ def initialize_clients():
     # Anthropic API setup
     anthropic_api_data = dict(
         api_key = os.getenv("CLAUDE_API_KEY") or os.environ.get("CLAUDE_API_KEY"),
+    )
+    
+    # OpenRouter API setup
+    openrouter_api_data = dict(
+        api_key = os.getenv("OPENROUTER_API_KEY", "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"),
+        base_url = "https://openrouter.ai/api/v1"
     )
     
     # Initialize clients
@@ -162,7 +175,13 @@ def initialize_clients():
         api_key=anthropic_api_data['api_key']
     )
     
-    return openai_client, anthropic_client
+    openrouter_client = openai.AsyncOpenAI(
+        api_key=openrouter_api_data['api_key'],
+        base_url=openrouter_api_data['base_url'],
+        http_client=httpx.AsyncClient(verify=False)
+    )
+    
+    return openai_client, anthropic_client, openrouter_client
 
 # Try to initialize clients immediately (for backward compatibility)
 try:
@@ -171,16 +190,26 @@ except:
     # If initialization fails, clients will be initialized on first use
     pass
 
-async def async_query_llm(messages, model_name="o3-mini", temperature=0.2, max_attempts=3):
+async def async_query_llm(messages, model_name="o3-mini", temperature=0.2, max_attempts=3, enable_reasoning=False):
     """
-    Async version of query_llm that supports both OpenAI and Claude models with retry functionality.
+    Async version of query_llm that supports OpenAI, Claude, and OpenRouter models with retry functionality.
     Returns (success, result) tuple instead of raising exceptions after max attempts.
+    
+    Args:
+        messages: List of conversation messages
+        model_name: Model identifier string
+        temperature: Sampling temperature
+        max_attempts: Number of retry attempts for connection errors
+        enable_reasoning: Enable reasoning mode for compatible models
+    
+    Returns:
+        tuple: (success: bool, result: str or tuple)
     """
     import time
     
     # Ensure clients are initialized (important for Databricks environment)
-    global openai_client, anthropic_client
-    if openai_client is None or anthropic_client is None:
+    global openai_client, anthropic_client, openrouter_client
+    if openai_client is None or anthropic_client is None or openrouter_client is None:
         initialize_clients()
     
     for attempt in range(max_attempts):
@@ -214,6 +243,26 @@ async def async_query_llm(messages, model_name="o3-mini", temperature=0.2, max_a
                     }]
                 )
                 return True, response.content[0].text
+            # Check if model is OpenRouter (includes models with deepseek/, google/, etc.)
+            elif model_name.lower().startswith("openrouter/") or "/" in model_name:
+                # Use OpenRouter client
+                # Strip 'openrouter/' prefix if present for the actual API call
+                actual_model = model_name.replace("openrouter/", "", 1) if model_name.startswith("openrouter/") else model_name
+                extra_body = {}
+                if enable_reasoning:
+                    extra_body["reasoning"] = {"enabled": True}
+                
+                response = await openrouter_client.chat.completions.create(
+                    model=actual_model,
+                    messages=messages,
+                    temperature=temperature,
+                    extra_body=extra_body if extra_body else None
+                )
+                
+                response_message = response.choices[0].message
+                if enable_reasoning and hasattr(response_message, 'reasoning_details'):
+                    return True, (response_message.content, response_message.reasoning_details)
+                return True, response_message.content
             else:
                 # Use OpenAI API
                 response = await openai_client.chat.completions.create(
@@ -516,16 +565,44 @@ def parse_args():
     Returns:
         argparse.Namespace: The parsed arguments
     """
-    parser = argparse.ArgumentParser(description='Run optimization problem solving with LLMs (resilient async version)')
+    parser = argparse.ArgumentParser(
+        description='Run optimization problem solving with LLMs (resilient async version)',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"""
+Model Presets:
+  o3-mini         : OpenAI O3-mini (default)
+  deepseek-free   : {MODEL_PRESETS['deepseek-free']}
+  pony-alpha      : {MODEL_PRESETS['pony-alpha']}
+  claude-sonnet   : {MODEL_PRESETS['claude-sonnet']}
+  gpt-4           : GPT-4
+
+Examples:
+  python or_llm_eval_async_resilient.py --model deepseek-free --math --debug
+  python or_llm_eval_async_resilient.py --model pony-alpha --data_path data/datasets/BWOR.json
+  python or_llm_eval_async_resilient.py --model openrouter/custom-model
+        """
+    )
+    
     parser.add_argument('--math', action='store_true', 
                         help='Generate mathematical model first, then use it to guide code generation')
     parser.add_argument('--debug', action='store_true',
                         help='Enable debugging mode with multiple attempts to fix code errors')
     parser.add_argument('--model', type=str, default='o3-mini',
-                        help='Model name to use for LLM queries. Use "claude-..." for Claude models.')
+                        help='Model name or preset (deepseek-free, pony-alpha, o3-mini, claude-sonnet, gpt-4, or any custom model name)')
     parser.add_argument('--data_path', type=str, default='data/datasets/IndustryOR.json',
                         help='Path to the dataset JSON file (supports both JSONL and regular JSON formats)')
-    return parser.parse_args()
+    
+    args = parser.parse_args()
+    
+    # Resolve model preset to actual model name
+    if args.model in MODEL_PRESETS:
+        actual_model = MODEL_PRESETS[args.model]
+        print(f"[Model Selection] Using preset '{args.model}' → {actual_model}")
+        args.model = actual_model
+    else:
+        print(f"[Model Selection] Using custom model: {args.model}")
+    
+    return args
 
 def load_dataset(data_path):
     """
